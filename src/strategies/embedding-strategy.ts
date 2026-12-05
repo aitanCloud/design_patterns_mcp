@@ -3,6 +3,8 @@
  * Defines different algorithms for generating text embeddings
  */
 
+import { logger } from '../services/logger.js';
+
 export interface EmbeddingVector {
   dimensions: number;
   values: number[];
@@ -98,6 +100,13 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
     (text: string, options?: Record<string, unknown>): Promise<{ data: number[] | Float32Array }>;
   } | null = null;
   private isInitialized = false;
+  private initAttempts = 0;
+  private initInFlight: Promise<void> | null = null;
+
+  /** Model loads attempted per process before giving up (SPEC BR-10). */
+  static readonly MAX_INIT_ATTEMPTS = 3;
+  /** Upper bound on one model load (download + ONNX init). */
+  static readonly INIT_TIMEOUT_MS = 120_000;
 
   async generateEmbedding(text: string): Promise<EmbeddingVector> {
     await this.initialize();
@@ -191,31 +200,107 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
     }
   }
 
+  /**
+   * Load the model once. A failure is logged with its cause and leaves the strategy
+   * unavailable (the factory falls back); a later call may retry, at most
+   * MAX_INIT_ATTEMPTS times per process. Concurrent callers share one load.
+   */
   private async initialize(): Promise<void> {
     if (this.isInitialized) return;
+    if (this.initInFlight) return this.initInFlight;
+    if (this.initAttempts >= TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS) return;
 
+    this.initInFlight = this.loadPipeline().finally(() => {
+      this.initInFlight = null;
+    });
+    return this.initInFlight;
+  }
+
+  private async loadPipeline(): Promise<void> {
+    this.initAttempts++;
+    const attempt = this.initAttempts;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Dynamic import to avoid issues if @xenova/transformers is not installed
-      const transformersModule = await import('@xenova/transformers').catch(() => null);
-
-      if (transformersModule) {
-        this.pipeline = await transformersModule.pipeline(
-          'feature-extraction',
-          'Xenova/all-MiniLM-L6-v2'
+      // Dynamic import: @xenova/transformers (and its native sharp binding) may be missing.
+      const transformersModule = await import('@xenova/transformers');
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `model load timed out after ${TransformersEmbeddingStrategy.INIT_TIMEOUT_MS} ms`
+              )
+            ),
+          TransformersEmbeddingStrategy.INIT_TIMEOUT_MS
         );
-      } else {
-        throw new Error('Transformers.js module not available');
-      }
-
+      });
+      this.pipeline = await Promise.race([
+        transformersModule.pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2'),
+        timeout,
+      ]);
       this.isInitialized = true;
     } catch (error) {
-      console.warn(
-        `Transformers.js not available, will use fallback strategy: ${error instanceof Error ? error.message : String(error)}`
-      );
-      this.isInitialized = true; // Prevent retries
       this.pipeline = null;
+      const exhausted = attempt >= TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS;
+      logger.warn('embedding-strategy', 'Transformers.js model load failed; using fallback strategy', {
+        error: error instanceof Error ? error.message : String(error),
+        attempt,
+        maxAttempts: TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS,
+        willRetry: !exhausted,
+      });
+    } finally {
+      clearTimeout(timer);
     }
   }
+}
+
+/** Timeouts and retry bounds for Ollama calls (SPEC BR-7). */
+export interface OllamaStrategyOptions {
+  /** Per-request timeout. */
+  timeoutMs?: number;
+  /** Retries after the first attempt, for transient failures only. */
+  maxRetries?: number;
+  /** Backoff base: retry n waits retryBaseDelayMs * 2^(n-1). */
+  retryBaseDelayMs?: number;
+}
+
+/** An HTTP failure, marked transient (408, 429, 5xx) or permanent. */
+class OllamaHttpError extends Error {
+  constructor(
+    readonly status: number,
+    detail: string
+  ) {
+    super(`Ollama API error: HTTP ${status}${detail ? ` ${detail}` : ''}`);
+    this.name = 'OllamaHttpError';
+  }
+
+  get transient(): boolean {
+    return this.status === 408 || this.status === 429 || this.status >= 500;
+  }
+}
+
+function isTransient(error: unknown): boolean {
+  if (error instanceof OllamaHttpError) return error.transient;
+  // fetch() network failures are TypeErrors; our own timeout is a TimeoutError.
+  return error instanceof TypeError || (error instanceof Error && error.name === 'TimeoutError');
+}
+
+/** BR-8: a non-empty array of finite numbers, or an error naming the provider. */
+function validateEmbedding(body: unknown): number[] {
+  const embedding = (body as { embedding?: unknown } | null)?.embedding;
+  if (
+    !Array.isArray(embedding) ||
+    embedding.length === 0 ||
+    !embedding.every(v => typeof v === 'number' && Number.isFinite(v))
+  ) {
+    const shape = Array.isArray(embedding)
+      ? `array of ${embedding.length}`
+      : embedding === undefined
+        ? 'missing'
+        : typeof embedding;
+    throw new Error(`Ollama returned an invalid embedding (${shape})`);
+  }
+  return embedding as number[];
 }
 
 /**
@@ -227,33 +312,24 @@ export class OllamaEmbeddingStrategy implements EmbeddingStrategy {
   readonly model = 'all-minilm:l6-v2';
 
   private baseUrl: string;
+  private readonly timeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
 
-  constructor(baseUrl = 'http://localhost:11434') {
+  constructor(baseUrl = 'http://localhost:11434', options: OllamaStrategyOptions = {}) {
     this.baseUrl = baseUrl;
+    this.timeoutMs = options.timeoutMs ?? 10_000;
+    this.maxRetries = options.maxRetries ?? 2;
+    this.retryBaseDelayMs = options.retryBaseDelayMs ?? 250;
   }
 
   async generateEmbedding(text: string): Promise<EmbeddingVector> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/embeddings`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: this.model,
-          prompt: text,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Ollama API error: ${response.statusText}`);
-      }
-
-      const data = (await response.json()) as { embedding: number[] };
-
+      const body = await this.withRetry('embeddings', () => this.postEmbedding(text));
+      const values = validateEmbedding(body);
       return {
-        dimensions: data.embedding.length,
-        values: data.embedding,
+        dimensions: values.length,
+        values,
         model: this.model,
         normalized: false, // Ollama may not normalize by default
       };
@@ -279,22 +355,88 @@ export class OllamaEmbeddingStrategy implements EmbeddingStrategy {
 
   async isAvailable(): Promise<boolean> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`, {
-        method: 'GET',
-        signal: AbortSignal.timeout(5000), // 5 second timeout
-      });
-
-      if (!response.ok) return false;
+      const response = await this.request('/api/tags', { method: 'GET' }, 5000);
+      if (!response.ok) {
+        throw new OllamaHttpError(response.status, response.statusText);
+      }
 
       const data = (await response.json()) as { models?: { name: string }[] };
-      return (
+      const hasModel =
         data.models?.some(
           (model: { name: string }) =>
             model.name.includes('all-minilm') || model.name.includes('embedding')
-        ) ?? false
-      );
-    } catch {
+        ) ?? false;
+      if (!hasModel) {
+        logger.warn('embedding-strategy', 'Ollama unavailable: no embedding model installed', {
+          baseUrl: this.baseUrl,
+        });
+      }
+      return hasModel;
+    } catch (error) {
+      logger.warn('embedding-strategy', 'Ollama unavailable', {
+        baseUrl: this.baseUrl,
+        error: error instanceof Error ? error.message : String(error),
+      });
       return false;
+    }
+  }
+
+  private async postEmbedding(text: string): Promise<unknown> {
+    const response = await this.request(
+      '/api/embeddings',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: this.model, prompt: text }),
+      },
+      this.timeoutMs
+    );
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      throw new OllamaHttpError(response.status, detail.slice(0, 200));
+    }
+    try {
+      return await response.json();
+    } catch (error) {
+      throw new Error('Ollama returned a body that is not JSON', { cause: error });
+    }
+  }
+
+  /** fetch with a timeout whose error says so (AbortSignal.timeout alone gives "aborted"). */
+  private async request(pathname: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+    try {
+      return await fetch(`${this.baseUrl}${pathname}`, {
+        ...init,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+        const timeout = new Error(`request to ${pathname} timed out after ${timeoutMs} ms`, {
+          cause: error,
+        });
+        timeout.name = 'TimeoutError';
+        throw timeout;
+      }
+      throw error;
+    }
+  }
+
+  /** Retry transient failures with exponential backoff, at most maxRetries times. */
+  private async withRetry<T>(operation: string, fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await fn();
+      } catch (error) {
+        if (attempt >= this.maxRetries || !isTransient(error)) throw error;
+        const delayMs = this.retryBaseDelayMs * 2 ** attempt;
+        logger.warn('embedding-strategy', `Ollama ${operation} failed, retrying`, {
+          attempt: attempt + 1,
+          maxRetries: this.maxRetries,
+          delayMs,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      }
     }
   }
 }

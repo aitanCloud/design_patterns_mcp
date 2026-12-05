@@ -58,25 +58,28 @@ export class DatabaseManager {
       // For in-memory databases, skip file operations
       let dbData: Uint8Array | undefined;
       if (this.config.filename !== ':memory:') {
-        // Try to load existing database file
         if (fs.existsSync(this.config.filename)) {
           dbData = new Uint8Array(fs.readFileSync(this.config.filename));
+        } else if (this.config.options?.readonly || this.config.options?.fileMustExist) {
+          // SPEC BR-5: never start a read-only database empty because its file is missing
+          // (that surfaced later as "no such table: patterns").
+          throw new Error(`Database file does not exist: ${this.config.filename}`);
         }
       }
 
       // Create database connection
-       
-      this.db = this.config.filename === ':memory:'
-        ? new this.SQL.Database()
-        : new this.SQL.Database(dbData);
+
+      this.db =
+        this.config.filename === ':memory:'
+          ? new this.SQL.Database()
+          : new this.SQL.Database(dbData);
 
       // Enable foreign keys
       if (this.db) {
-         
         this.db.run('PRAGMA foreign_keys = ON');
 
         // Set cache size for better performance
-         
+
         this.db.run('PRAGMA cache_size = 1000');
       }
 
@@ -101,15 +104,18 @@ export class DatabaseManager {
         this.statementPool.clear();
         logger.info('database-manager', 'Statement pool cleared');
 
-        // Export database to file before closing (only if not readonly and path exists)
-        if (this.config.filename && !(this.config.options?.readonly ?? false)) {
+        // Export database to file before closing (writable, file-backed databases only;
+        // ':memory:' is not a path and used to be written to a file named ":memory:").
+        if (
+          this.config.filename &&
+          this.config.filename !== ':memory:' &&
+          !(this.config.options?.readonly ?? false)
+        ) {
           const dbDir = path.dirname(this.config.filename);
           if (!fs.existsSync(dbDir)) {
             await fs.promises.mkdir(dbDir, { recursive: true });
           }
-          const data = this.db.export();
-          const buffer = Buffer.from(data);
-          await fs.promises.writeFile(this.config.filename, buffer);
+          await this.writeFileAtomically(Buffer.from(this.db.export()));
           logger.info('database-manager', `Database exported to ${this.config.filename}`);
         }
 
@@ -125,6 +131,32 @@ export class DatabaseManager {
         );
         throw error;
       }
+    }
+  }
+
+  /**
+   * SPEC BR-6: write the image to a temp file in the same directory, then rename it
+   * over the target (rename is atomic within a filesystem), so a failed or partial
+   * write never replaces the previous database. The temp file is removed on failure.
+   * The connection stays open on failure so the caller can retry close().
+   */
+  private async writeFileAtomically(data: Buffer): Promise<void> {
+    const target = this.config.filename;
+    const temp = path.join(
+      path.dirname(target),
+      `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`
+    );
+    try {
+      await fs.promises.writeFile(temp, data);
+      await fs.promises.rename(temp, target);
+    } catch (error) {
+      await fs.promises.rm(temp, { force: true }).catch((cleanupError: unknown) => {
+        logger.warn('database-manager', 'Could not remove temp database file', {
+          temp,
+          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        });
+      });
+      throw error;
     }
   }
 
