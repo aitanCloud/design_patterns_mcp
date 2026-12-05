@@ -2,7 +2,7 @@
  * Integration Tests for MCP Server
  * Tests the full MCP server with real database and services
  */
- 
+
 
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import { createDesignPatternsServer, createDesignPatternsServerWithDI, type MCPServerConfig } from '../../src/mcp-server.js';

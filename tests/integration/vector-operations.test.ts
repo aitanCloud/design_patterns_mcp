@@ -1,4 +1,3 @@
- 
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { DatabaseManager } from '../../src/services/database-manager';
 import { VectorOperationsService } from '../../src/services/vector-operations';

@@ -2,7 +2,7 @@
  * Performance Tests for Design Patterns MCP Server
  * Tests response times, memory usage, and throughput requirements
  */
- 
+
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseManager } from '../../src/services/database-manager';

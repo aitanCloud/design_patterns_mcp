@@ -1,7 +1,7 @@
 /**
  * Unit Tests for Fuzzy Logic Components
  */
- 
+
 
 import { describe, it, expect } from 'vitest';
 import { PatternMembershipFunctions } from '../../src/services/fuzzy-membership.js';

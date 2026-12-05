@@ -68,7 +68,6 @@ export class DatabaseManager {
       }
 
       // Create database connection
-
       this.db =
         this.config.filename === ':memory:'
           ? new this.SQL.Database()
@@ -79,7 +78,6 @@ export class DatabaseManager {
         this.db.run('PRAGMA foreign_keys = ON');
 
         // Set cache size for better performance
-
         this.db.run('PRAGMA cache_size = 1000');
       }
 
@@ -153,7 +151,9 @@ export class DatabaseManager {
       `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`
     );
     try {
-      await fs.promises.writeFile(temp, data);
+      // Created with the old mode so a private database is never readable in between;
+      // chmod again because the umask may have narrowed it.
+      await fs.promises.writeFile(temp, data, { mode: previousMode ?? 0o666 });
       if (previousMode !== null) await fs.promises.chmod(temp, previousMode);
       await fs.promises.rename(temp, target);
     } catch (error) {
@@ -167,14 +167,24 @@ export class DatabaseManager {
     }
   }
 
-  /** The real path behind `filename`; a file that does not exist yet is written as named. */
+  /**
+   * The real path behind `filename`. A file that does not exist yet is written as named;
+   * a symlink whose target does not exist yet is followed (as writeFile would), so the
+   * rename creates the target instead of replacing the link.
+   */
   private async resolveWriteTarget(filename: string): Promise<string> {
-    try {
-      return await fs.promises.realpath(filename);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return filename;
-      throw error;
+    let current = filename;
+    for (let hops = 0; hops < 40; hops++) {
+      try {
+        return await fs.promises.realpath(current);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        const st = await fs.promises.lstat(current).catch(() => null);
+        if (!st?.isSymbolicLink()) return current;
+        current = path.resolve(path.dirname(current), await fs.promises.readlink(current));
+      }
     }
+    throw new Error(`Too many symbolic links resolving ${filename}`);
   }
 
   /**

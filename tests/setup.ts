@@ -12,9 +12,9 @@ interface TestDatabaseManager {
 }
 
 declare global {
-   
+
   var testCache: TestCache | undefined;
-   
+
   var testDatabaseManager: TestDatabaseManager | undefined;
 }
 

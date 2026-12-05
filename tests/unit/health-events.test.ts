@@ -56,7 +56,7 @@ describe('Health Events', () => {
 
       const calls = handler.mock.calls;
       expect(calls.length).toBeGreaterThan(0);
-       
+
       const event = calls[0][0] as HealthCheckStartedEvent;
       expect(event.checkName).toBe('test-check');
       expect(event.timestamp).toBeInstanceOf(Date);

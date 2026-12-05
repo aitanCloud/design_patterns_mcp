@@ -51,12 +51,15 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   atomic: the new image goes to a temporary file in the same directory and is renamed over the
   target, so a failed write leaves the previous file intact. The failure is logged and rethrown.
   An in-memory (`:memory:`) database is never written to a file. A symlinked path is resolved
-  first (the link survives, its target is updated) and the replaced file's permission bits are
-  kept.
-- **BR-7** Every outbound network call (Ollama embeddings and health probe) has a timeout.
-  Transient failures (network error, timeout, HTTP 408/429/5xx) are retried a bounded number of
-  times with backoff; permanent failures (other 4xx, malformed body) are not retried. Each
-  failure is logged with its cause.
+  first, including one whose target does not exist yet (the link survives, its target is
+  written), and the temp file is created with the replaced file's permission bits. Because the
+  file is replaced by rename, the directory must be writable, and the owner/group and any hard
+  links of the old file are not carried over.
+- **BR-7** Every outbound network call (Ollama embeddings and availability probe) has a timeout.
+  Transient embedding failures (network error, timeout, HTTP 408/429/5xx) are retried a bounded
+  number of times with backoff; permanent failures (other 4xx, malformed body) are not retried.
+  The availability probe (`isAvailable`, 5 s) is not retried: it answers "use a fallback" fast.
+  Each failure is logged with its cause.
 - **BR-8** An embedding response is validated before use: a non-empty array of finite numbers.
   Anything else is an error naming the provider, never a `TypeError` from a missing field.
 - **BR-9** `LLMBridge` makes no network call; with `ENABLE_LLM=true` it returns placeholder
@@ -81,7 +84,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   `RecommendationBuilder` (`src/handlers/`); `PatternMatcher` delegates to them rather
   than keeping copies. The merge keeps each caller's ranking: a 1-2 word query is "specific"
   above specificity 0.1 (one specific word) for the hybrid handler and above 0.2 (two words) for
-  `PatternMatcher`, as on master. Pinned by `tests/unit/search-handlers.test.ts`.
+  `PatternMatcher`, as on master. Delegating to `RecommendationBuilder` adds `semanticScore` and
+  `keywordScore` to PatternMatcher's recommendations (fields master did not return); the MCP tool
+  adapter maps them away, so tool output is unchanged. Pinned by `tests/unit/search-handlers.test.ts`.
 
 ## 5. Functional requirements
 
@@ -144,6 +149,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   `SKIP_DB_SETUP=true`.
 - Env vars: see README "Environment Variables" and `.env.example`.
 - Runtime: Node.js >= 20.9.0 (`engines`) or Bun; `bun.lock` is the canonical lockfile.
+  Development (lint, tests) needs Node >= 20.19: eslint 10's floor, and `import.meta.dirname`
+  in `tests/global-setup.ts` and `eslint.config.mjs`.
 
 ## 11. Open questions
 
@@ -185,3 +192,5 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   - Review fixes (D11): BR-14 per-caller threshold (the D4 merge had moved PatternMatcher onto
     the handler's 0.1); BR-10 bound made per process across instances, with no duplicate
     download after a timeout; BR-6 keeps symlinks and file mode; FR-7 `tests/temp/` ignored.
+    Second review nits: BR-6 follows a not-yet-existing symlink target and creates the temp file
+    with the old mode; BR-7 probe wording; BR-14 added fields noted; §10 development Node floor.

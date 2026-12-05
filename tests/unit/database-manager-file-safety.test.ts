@@ -116,6 +116,41 @@ describe('DatabaseManager file safety', () => {
     await reopened.close();
     expect(readdirSync(dir).sort()).toEqual(['link.db', 'real']);
   });
+
+  it('BR-6: a symlink whose target does not exist yet is followed, not replaced', async () => {
+    fs.mkdirSync(path.join(dir, 'real'));
+    const target = path.join(dir, 'real', 'data.db');
+    const link = path.join(dir, 'link.db');
+    fs.symlinkSync(path.join('real', 'data.db'), link); // relative, dangling
+
+    const db = new DatabaseManager({ filename: link });
+    await db.initialize();
+    db.execute('CREATE TABLE t (x INTEGER)');
+    await db.close();
+
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.statSync(target).size).toBeGreaterThan(0);
+  });
+
+  it('BR-6: the temp file is created with the old mode, never readable in between', async () => {
+    const file = path.join(dir, 'private.db');
+    const first = new DatabaseManager({ filename: file });
+    await first.initialize();
+    first.execute('CREATE TABLE t (x INTEGER)');
+    await first.close();
+    fs.chmodSync(file, 0o600);
+
+    const writeFile = vi.spyOn(fs.promises, 'writeFile');
+    const second = new DatabaseManager({ filename: file });
+    await second.initialize();
+    await second.close();
+
+    expect(writeFile).toHaveBeenCalledWith(
+      expect.stringContaining('.private.db.'),
+      expect.anything(),
+      expect.objectContaining({ mode: 0o600 })
+    );
+  });
 });
 
 describe('DatabaseManager :memory:', () => {
