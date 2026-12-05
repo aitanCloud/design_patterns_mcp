@@ -41,8 +41,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   input returns an MCP error naming the field, never a stack trace (ES-2, ES-12).
 - **BR-3** Search results are ranked with scores in [0, 1]; the fuzzy path is on by default
   (`ENABLE_FUZZY_LOGIC`).
-- **BR-4** The pattern database is built only by the CLI (`migrate`, `seed`,
-  `generate-embeddings`, `setup-relationships`); the server opens it read-only at runtime.
+- **BR-4** The pattern database is built by the CLI (`migrate`, `seed`,
+  `generate-embeddings`, `setup-relationships`). At startup the server opens it writable, applies
+  any pending migrations and seeds patterns that are missing (`skipExisting`); MCP clients never
+  write to it.
 - **BR-5** A database opened read-only, or with `fileMustExist`, whose file is missing fails at
   `initialize()` with an error naming the path. It never silently starts on an empty database.
 - **BR-6** Writing the database file back (`DatabaseManager.close()` on a writable database) is
@@ -61,6 +63,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   `MAX_INIT_ATTEMPTS` (3) times per process.
 - **BR-11** HTTP mode binds `127.0.0.1` unless `HTTP_BIND_HOST` says otherwise, and requires
   `HTTP_AUTH_TOKEN` (Bearer or `x-api-key`) on every route when the token is set (ES-13).
+- **BR-12** Migrations are read from `<package root>/migrations` (resolved from the module's
+  location, like `data/`), never relative to the process cwd, because MCP clients start the
+  server from any directory. The directory ships in the npm package (`files`). A missing
+  migrations directory is logged as an error naming the path and is never created.
 
 ## 5. Functional requirements
 
@@ -95,6 +101,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 ## 8. Edge cases and error handling
 
 - Missing database file in read-only mode → BR-5 error at startup.
+- Server started from a directory other than the package root → migrations and patterns still
+  resolve from the package (BR-12).
 - Empty or corrupt embedding response → BR-8 error, strategy fallback.
 - Unknown pattern id → MCP error "pattern not found".
 - Rate limiting per client key in HTTP mode (`src/utils/rate-limiter.ts`).

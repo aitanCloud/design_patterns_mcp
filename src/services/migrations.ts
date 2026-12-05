@@ -4,6 +4,7 @@
  */
 import { DatabaseManager } from './database-manager';
 import { logger } from './logger.js';
+import { resolveProjectRoot } from '../core/path-resolver.js';
 import fs from 'fs';
 import path from 'path';
 import type {
@@ -34,7 +35,11 @@ export class MigrationManager {
   private db: DatabaseManager;
   private migrationsPath: string;
 
-  constructor(db: DatabaseManager, migrationsPath: string = './migrations') {
+  /** Defaults to `<package root>/migrations`, independent of the process cwd (SPEC BR-12). */
+  constructor(
+    db: DatabaseManager,
+    migrationsPath: string = path.join(resolveProjectRoot(import.meta.url), 'migrations')
+  ) {
     this.db = db;
     this.migrationsPath = migrationsPath;
   }
@@ -73,9 +78,9 @@ export class MigrationManager {
     const migrations: Migration[] = [];
 
     try {
-      // Ensure migrations directory exists
+      // A missing directory is a packaging or path error, never "no migrations": say so (BR-12).
       if (!fs.existsSync(this.migrationsPath)) {
-        fs.mkdirSync(this.migrationsPath, { recursive: true });
+        logger.error('migrations', `Migrations directory not found: ${this.migrationsPath}`);
         return migrations;
       }
 
