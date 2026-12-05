@@ -1,4 +1,12 @@
-// Flat config (ESLint 9+/10), ported 1:1 from the former .eslintrc.json.
+// Flat config (ESLint 9+/10), ported from the former .eslintrc.json. Equivalences:
+// - eslint:recommended -> js.configs.recommended
+// - plugin:@typescript-eslint/recommended + recommended-requiring-type-checking ->
+//   tseslint.configs.recommendedTypeChecked (typescript-eslint v6+ renamed
+//   recommended-requiring-type-checking to recommended-type-checked, which includes recommended)
+// - ignorePatterns dist/, node_modules/, *.js -> the same, written as flat-config globs.
+// Added: coverage/ and **/*.mjs (this config file itself; the old `--ext`-less eslintrc run
+// never linted .mjs). Every linted .ts file is in tsconfig.json's include, so
+// parserOptions.project covers it (an uncovered file is a parse error, not a skip).
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';

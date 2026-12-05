@@ -62,4 +62,13 @@ describe('MigrationManager migrations path (BR-12)', () => {
     expect(existsSync(missing)).toBe(false);
     expect(errorLog).toHaveBeenCalledWith('migrations', expect.stringContaining(missing));
   });
+
+  it('migrate() rejects when the migrations directory is missing, instead of reporting success', async () => {
+    const missing = path.join(elsewhere, 'no-such-dir');
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const manager = new MigrationManager(db, missing);
+    manager.initialize();
+
+    await expect(manager.migrate()).rejects.toThrow(`Migrations directory not found: ${missing}`);
+  });
 });

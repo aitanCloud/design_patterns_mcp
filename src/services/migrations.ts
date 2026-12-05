@@ -184,6 +184,11 @@ export class MigrationManager {
    * Execute pending migrations
    */
   async migrate(options: MigrationOptions = {}): Promise<MigrationResult> {
+    // No directory means a packaging or path error, not "nothing to do": fail here, at the
+    // cause, rather than later as "no such table" (SPEC BR-12).
+    if (!fs.existsSync(this.migrationsPath)) {
+      throw new Error(`Migrations directory not found: ${this.migrationsPath}`);
+    }
     const pending = await this.getPendingMigrations();
 
     if (pending.length === 0) {

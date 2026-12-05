@@ -102,9 +102,19 @@ export function unwrap<T, E>(result: Result<T, E>): T {
   if (result.error instanceof Error) {
     throw result.error;
   }
-  const detail =
-    typeof result.error === 'string' ? result.error : JSON.stringify(result.error) ?? String(result.error);
-  throw new Error(`unwrap() on a failed Result: ${detail}`, { cause: result.error });
+  throw new Error(`unwrap() on a failed Result: ${describeFailure(result.error)}`, {
+    cause: result.error,
+  });
+}
+
+/** A failure payload as text; never throws (JSON.stringify does on cycles and BigInt). */
+function describeFailure(error: unknown): string {
+  if (typeof error === 'string') return error;
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return String(error);
+  }
 }
 
 /**

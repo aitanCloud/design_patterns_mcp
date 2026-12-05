@@ -176,6 +176,26 @@ describe('Result Pattern', () => {
       expect((thrown as Error).message).toContain('E_DB');
       expect((thrown as Error).cause).toEqual({ code: 'E_DB', detail: 'locked' });
     });
+
+    // JSON.stringify throws on these; unwrap must still throw its own Error with the cause.
+    it.each([
+      ['a circular object', (() => {
+        const o: Record<string, unknown> = { code: 'E_LOOP' };
+        o.self = o;
+        return o;
+      })()],
+      ['an object holding a BigInt', { n: 1n }],
+    ])('describes %s without losing it as the cause', (_label, payload) => {
+      let thrown: unknown;
+      try {
+        unwrap(err(payload));
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toMatch(/^unwrap\(\) on a failed Result: /);
+      expect((thrown as Error).cause).toBe(payload);
+    });
   });
 
   describe('unwrapOr', () => {

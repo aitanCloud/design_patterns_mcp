@@ -21,8 +21,17 @@ export interface HealthReport {
 export class FuzzyHealthCheck {
   private inferenceEngine = new FuzzyInferenceEngine();
 
-  check() {
-    // The sub-checks are synchronous; check() stays Promise-returning for HealthCheckService.
+  check(): Promise<HealthReport> {
+    // The sub-checks are synchronous; check() stays Promise-returning for HealthCheckService,
+    // so a throwing sub-check becomes a rejection, never a synchronous throw.
+    try {
+      return Promise.resolve(this.runSubChecks());
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  private runSubChecks(): HealthReport {
     const checks = [
       this.checkMembershipFunctionsBound(),
       this.checkInferenceRulesActive(),
@@ -35,7 +44,7 @@ export class FuzzyHealthCheck {
         ? 'warning'
         : 'healthy';
 
-    return Promise.resolve({ overallStatus, checks });
+    return { overallStatus, checks };
   }
 
   private checkMembershipFunctionsBound(): HealthSubCheck {

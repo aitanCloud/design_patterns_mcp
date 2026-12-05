@@ -7,10 +7,11 @@
  * 2. Builds `data/design-patterns.db` with the project's own CLI when it is missing
  *    (migrate → seed → generate-embeddings → setup-relationships, as `bun run db:setup`).
  *
- * Each step has a timeout and fails the run with the step's stderr, never silently.
+ * Each step has a timeout and fails the run with the step's stderr, never silently; a failed
+ * database build removes the partial file so the next run starts over.
  */
 import { spawnSync } from 'child_process';
-import { existsSync, readdirSync, statSync } from 'fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'fs';
 import path from 'path';
 
 const projectRoot = path.resolve(import.meta.dirname, '..');
@@ -63,11 +64,30 @@ export default function globalSetup(): void {
   }
 
   if (!existsSync(databasePath)) {
-    for (const cli of ['migrate', 'seed', 'generate-embeddings', 'setup-relationships']) {
-      runStep(`db setup: ${cli}`, process.execPath, [path.join('dist', 'cli', `${cli}.js`)]);
+    buildDatabase(databasePath, (label, cli) =>
+      runStep(label, process.execPath, [path.join('dist', 'cli', `${cli}.js`)])
+    );
+  }
+}
+
+const DB_STEPS = ['migrate', 'seed', 'generate-embeddings', 'setup-relationships'] as const;
+
+/**
+ * Run the CLI steps that build `target`. A step that fails or times out after an earlier one
+ * created the file removes it before rethrowing, so the next run rebuilds instead of
+ * skipping setup on a half-built database (existsSync is the only "is it built" signal).
+ */
+export function buildDatabase(
+  target: string,
+  run: (label: string, cli: (typeof DB_STEPS)[number]) => void
+): void {
+  try {
+    for (const cli of DB_STEPS) run(`db setup: ${cli}`, cli);
+    if (!existsSync(target)) {
+      throw new Error(`[global-setup] db setup finished but ${target} does not exist`);
     }
-    if (!existsSync(databasePath)) {
-      throw new Error(`[global-setup] db setup finished but ${databasePath} does not exist`);
-    }
+  } catch (error) {
+    rmSync(target, { force: true });
+    throw error;
   }
 }

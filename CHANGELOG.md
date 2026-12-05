@@ -28,11 +28,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Writing the database back through a symlink, or over a file with restricted permissions,
   keeps the link and the mode (BR-6).
 - `parseTags` turned object tags into `"[object Object]"`.
-- `pnpm test` is self-contained and no longer races on a shared temp database (FR-7).
+- `pnpm test` is self-contained and no longer races on a shared temp database; a failed
+  database build no longer leaves a half-built file that later runs would trust (FR-7).
+- A missing migrations directory now fails `migrate()` (and server startup) instead of
+  succeeding with zero migrations (BR-12).
+- `Result.unwrap` on a circular or BigInt failure payload throws its own error (with the
+  payload as `cause`) instead of a JSON TypeError.
+- `FuzzyHealthCheck.check()` reports a failing sub-check as a rejected promise.
 
 ### Changed
 - Duplicated logging, embedding, search and health-check logic merged into one symbol each.
-- `engines.node` is now `>=20.9.0`.
+- `engines.node` is now `>=20.9.0`, required by sharp 0.35.6 (the fixed line for its libvips
+  advisories). Developing (lint, tests) needs eslint 10's Node range: `^20.19.0 || ^22.13.0 || >=24`.
+- The dependency overrides force protobufjs 7 and sharp 0.35 under @xenova/transformers 2.17
+  (which declares ^6 / ^0.32); a real-model test proves embeddings still work.
 
 ## [0.7.2] - 2026-08-16
 

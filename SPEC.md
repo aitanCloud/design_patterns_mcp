@@ -75,7 +75,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **BR-12** Migrations are read from `<package root>/migrations` (resolved from the module's
   location, like `data/`), never relative to the process cwd, because MCP clients start the
   server from any directory. The directory ships in the npm package (`files`). A missing
-  migrations directory is logged as an error naming the path and is never created.
+  migrations directory is logged as an error naming the path and is never created, and
+  `migrate()` rejects with that error, so startup fails at the cause instead of later with
+  "no such table".
 - **BR-13** The `simple-hash` fallback embedding has one implementation
   (`simpleHashEmbedding` in `src/strategies/embedding-strategy.ts`), used for stored pattern
   vectors and for query vectors alike, so the two always agree. Pinned by
@@ -104,7 +106,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **FR-6** CLI: `design-patterns-migrate`, `-seed`, `-embeddings`; `integrity-check`.
 - **FR-7** The test gate (`pnpm test` / `vitest run`) is self-contained: a fresh checkout with
   installed dependencies builds `dist/` and the pattern database before the suites run, and each
-  test worker uses its own database copy. Accept: gate green on a clean checkout.
+  test worker uses its own database copy. A database build step that fails or times out removes
+  the partial file, so the next run rebuilds it. Accept: gate green on a clean checkout;
+  `tests/unit/global-setup-db-build.test.ts`.
 
 ## 6. Data model and sources of truth
 
@@ -148,7 +152,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - Docker: `Dockerfile` / `docker-compose.yml`, `entrypoint.sh` builds the database unless
   `SKIP_DB_SETUP=true`.
 - Env vars: see README "Environment Variables" and `.env.example`.
-- Runtime: Node.js >= 20.9.0 (`engines`) or Bun; `bun.lock` is the canonical lockfile.
+- Runtime: Node.js >= 20.9.0 (`engines`) or Bun; `bun.lock` is the canonical lockfile. The floor
+  is set by the runtime dependency sharp 0.35.6 (`engines.node >=20.9.0`), the first sharp line
+  without the libvips/libheif advisories (GHSA-f88m-g3jw-g9cj, GHSA-rgj7-g3m4-5g8c). Dev-only
+  tools (eslint 10, vite 8 via vitest) need more, below; they never reach a consumer install.
   Development (lint, tests) needs a Node that eslint 10 supports (`^20.19.0 || ^22.13.0 || >=24`);
   the tests and `eslint.config.mjs` also use `import.meta.dirname` (Node >= 20.11).
 
@@ -156,7 +163,18 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 
 - OPEN QUESTION: whether to migrate `@xenova/transformers` (v2, unmaintained, pulls protobufjs 6
   and sharp 0.32) to `@huggingface/transformers` v3. Until then the vulnerable transitive
-  packages are pinned forward with `overrides` (see CHANGELOG).
+  packages are pinned forward with `overrides`, each forced past the range transformers 2.17.2
+  declares. Proof the real pipeline still works with them:
+  `tests/integration/transformers-real-pipeline.test.ts` (real model, no mocks).
+  - `protobufjs` ^6 -> ^7.6.6 (via onnxruntime-web > onnx-proto): 6.11.4 had GHSA-xq3m-2v4x-88gg
+    (critical, <6.11.6), and GHSA-66ff-xgx4-vchm, -75px-5xx7-5xc7, -jvwf-75h9-cwgg, -685m-2w69-288q
+    (high, <=7.5.5), GHSA-wcpc-wj8m-hjx6 (high, <=7.6.0), GHSA-f38q-mgvj-vph7 (<=7.6.2) and others.
+    Most have no 6.x fix, so 7.6.x is the only clean line. (The older CVE-2023-36665 is not the
+    reason; 6.11.4 already had that fix.)
+  - `sharp` ^0.32 -> ^0.35.6: GHSA-f88m-g3jw-g9cj (high, <0.35.0) and GHSA-rgj7-g3m4-5g8c (high,
+    <0.35.4). sharp 0.35 also ships prebuilt binaries, so Transformers.js loads under bun.
+  - `@hono/node-server` -> ^2.1.11 (via @modelcontextprotocol/sdk, which declares
+    `^1.19.9 || ^2.0.5`): the newest 1.x (1.19.19) still has GHSA-rmxm-3fg6-px4f (<2.1.3).
 - OPEN QUESTION: embedding model consistency. Stored vectors are produced by whichever strategy
   was available when `generate-embeddings` ran, and query vectors by whichever is available at
   runtime. If they differ (e.g. stored `simple-hash`, runtime Transformers.js), semantic scores are
@@ -194,3 +212,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
     download after a timeout; BR-6 keeps symlinks and file mode; FR-7 `tests/temp/` ignored.
     Second review nits: BR-6 follows a not-yet-existing symlink target and creates the temp file
     with the old mode; BR-7 probe wording; BR-14 added fields noted; §10 development Node floor.
+  - Supervisor review: BR-12 `migrate()` rejects on a missing directory; FR-7 a failed DB build
+    removes the partial file; `Result.unwrap` describes a circular or BigInt payload without
+    throwing; `FuzzyHealthCheck.check()` rejects (never throws) when a sub-check fails; §10
+    names the runtime driver of the Node floor; §11 cites the advisory behind each override and
+    the real-pipeline test.
