@@ -22,6 +22,47 @@ import { parseTags, parseArrayProperty } from '../utils/parse-tags.js';
 // Import real service interfaces
 import { DatabaseManager as RealDatabaseManager } from '../services/database-manager.js';
 
+/** Columns read for a Pattern resource; one list for the list and by-id queries. */
+const PATTERN_RESOURCE_COLUMNS =
+  'id, name, category, description, when_to_use, benefits, drawbacks, use_cases, complexity, tags, created_at, updated_at';
+
+interface PatternResourceRow {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  when_to_use: string;
+  benefits: string;
+  drawbacks: string;
+  use_cases: string;
+  complexity: string;
+  tags: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Map one `patterns` row to the Pattern resource shape. */
+function rowToPattern(row: PatternResourceRow): Pattern {
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    description: row.description,
+    problem: row.description, // Use description as the problem statement
+    solution: 'See description for solution details', // Default solution text
+    when_to_use: parseArrayProperty(row.when_to_use, 'when_to_use'),
+    benefits: parseArrayProperty(row.benefits, 'benefits'),
+    drawbacks: parseArrayProperty(row.drawbacks, 'drawbacks'),
+    use_cases: parseArrayProperty(row.use_cases, 'use_cases'),
+    implementations: [], // Would need to fetch from pattern_implementations table
+    relatedPatterns: [], // Would need to fetch from pattern_relationships table
+    complexity: row.complexity,
+    tags: parseTags(row.tags),
+    createdAt: new Date(row.created_at),
+    updatedAt: new Date(row.updated_at),
+  };
+}
+
 // Adapter interface to match MCP expectations
 export interface SupportedLanguage {
   language: string;
@@ -61,64 +102,21 @@ export class DatabaseManagerAdapter implements DatabaseManager {
   constructor(private realDatabaseManager: RealDatabaseManager) {}
 
   getAllPatterns(): Promise<Pattern[]> {
-    const rows = this.realDatabaseManager.query<{
-      id: string;
-      name: string;
-      category: string;
-      description: string;
-      when_to_use: string;
-      benefits: string;
-      drawbacks: string;
-      use_cases: string;
-      complexity: string;
-      tags: string;
-      created_at: string;
-      updated_at: string;
-    }>(`
-      SELECT id, name, category, description, when_to_use, benefits, drawbacks, use_cases, complexity, tags, created_at, updated_at
+    const rows = this.realDatabaseManager.query<PatternResourceRow>(`
+      SELECT ${PATTERN_RESOURCE_COLUMNS}
       FROM patterns
       ORDER BY name
     `);
 
     return Promise.resolve(
-      rows.map(row => ({
-        id: row.id,
-        name: row.name,
-        category: row.category,
-        description: row.description,
-        problem: row.description, // Use description as the problem statement
-        solution: 'See description for solution details', // Default solution text
-        when_to_use: parseArrayProperty(row.when_to_use, 'when_to_use'),
-        benefits: parseArrayProperty(row.benefits, 'benefits'),
-        drawbacks: parseArrayProperty(row.drawbacks, 'drawbacks'),
-        use_cases: parseArrayProperty(row.use_cases, 'use_cases'),
-        implementations: [], // Would need to fetch from pattern_implementations table
-        relatedPatterns: [], // Would need to fetch from pattern_relationships table
-        complexity: row.complexity,
-        tags: parseTags(row.tags),
-        createdAt: new Date(row.created_at),
-        updatedAt: new Date(row.updated_at),
-      }))
+      rows.map(rowToPattern)
     );
   }
 
   async getPatternById(id: string): Promise<Pattern | null> {
-    const row = this.realDatabaseManager.queryOne<{
-      id: string;
-      name: string;
-      category: string;
-      description: string;
-      when_to_use: string;
-      benefits: string;
-      drawbacks: string;
-      use_cases: string;
-      complexity: string;
-      tags: string;
-      created_at: string;
-      updated_at: string;
-    }>(
+    const row = this.realDatabaseManager.queryOne<PatternResourceRow>(
       `
-      SELECT id, name, category, description, when_to_use, benefits, drawbacks, use_cases, complexity, tags, created_at, updated_at
+      SELECT ${PATTERN_RESOURCE_COLUMNS}
       FROM patterns
       WHERE id = ?
     `,
@@ -127,24 +125,7 @@ export class DatabaseManagerAdapter implements DatabaseManager {
 
     if (!row) return Promise.resolve(null);
 
-    return Promise.resolve({
-      id: row.id,
-      name: row.name,
-      category: row.category,
-      description: row.description,
-      problem: row.description, // Use description as the problem statement
-      solution: 'See description for solution details', // Default solution text
-      when_to_use: parseArrayProperty(row.when_to_use, 'when_to_use'),
-      benefits: parseArrayProperty(row.benefits, 'benefits'),
-      drawbacks: parseArrayProperty(row.drawbacks, 'drawbacks'),
-      use_cases: parseArrayProperty(row.use_cases, 'use_cases'),
-      implementations: [], // Would need to fetch from pattern_implementations table
-      relatedPatterns: [], // Would need to fetch from pattern_relationships table
-      complexity: row.complexity,
-      tags: parseTags(row.tags),
-      createdAt: new Date(row.created_at),
-      updatedAt: new Date(row.updated_at),
-    });
+    return Promise.resolve(rowToPattern(row));
   }
 
   async getPatternCategories(): Promise<CategoryInfo[]> {

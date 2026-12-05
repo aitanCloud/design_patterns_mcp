@@ -283,3 +283,66 @@ describe('HybridSearchCombiner', () => {
     });
   });
 });
+
+describe('one DynamicAlphaTuner (D4)', () => {
+  it('PatternMatcher tunes alpha with the exported DynamicAlphaTuner, not a private copy', async () => {
+    const { PatternMatcher } = await import('../../src/services/pattern-matcher.js');
+    const matcher = new PatternMatcher({} as never, {} as never, {
+      maxResults: 5,
+      minConfidence: 0,
+      useSemanticSearch: true,
+      useKeywordSearch: true,
+      useHybridSearch: true,
+      semanticWeight: 0.5,
+      keywordWeight: 0.5,
+    });
+    const tuner = (matcher as unknown as { dynamicAlphaTuner: unknown }).dynamicAlphaTuner;
+    expect(tuner).toBeInstanceOf(DynamicAlphaTuner);
+  });
+});
+
+describe('one RecommendationBuilder (D4)', () => {
+  it('PatternMatcher builds recommendations exactly as RecommendationBuilder does', async () => {
+    const { PatternMatcher } = await import('../../src/services/pattern-matcher.js');
+    const { RecommendationBuilder } = await import('../../src/handlers/recommendation-builder.js');
+    const { DatabaseManager } = await import('../../src/services/database-manager.js');
+    const { getTestDatabaseConfig } = await import('../helpers/test-db.js');
+
+    const db = new DatabaseManager(getTestDatabaseConfig(true));
+    await db.initialize();
+    try {
+      const row = db.queryOne<{ id: string; name: string; category: string; description: string }>(
+        'SELECT id, name, category, description FROM patterns ORDER BY id LIMIT 1'
+      );
+      if (!row) throw new Error('test database has no patterns');
+      const match = {
+        pattern: { ...row, complexity: 'Medium', tags: [] },
+        confidence: 0.8,
+        matchType: 'hybrid' as const,
+        reasons: ['r'],
+        metadata: { semanticScore: 0.7, keywordScore: 0.5, finalScore: 0.8 },
+      };
+      const request = { id: 'req-1', query: 'create objects', programmingLanguage: 'typescript' };
+
+      const matcher = new PatternMatcher(db, {} as never, {
+        maxResults: 5,
+        minConfidence: 0,
+        useSemanticSearch: false,
+        useKeywordSearch: true,
+        useHybridSearch: false,
+        semanticWeight: 0.5,
+        keywordWeight: 0.5,
+      });
+      const viaMatcher = (
+        matcher as unknown as { buildRecommendations(m: unknown[], r: unknown): Array<{ id: string }> }
+      ).buildRecommendations([match], request);
+      const viaBuilder = new RecommendationBuilder(db).buildRecommendations([match] as never, request);
+
+      const strip = (recs: Array<{ id: string }>) => recs.map(({ id: _id, ...rest }) => rest);
+      expect(viaMatcher).toHaveLength(1);
+      expect(strip(viaMatcher)).toEqual(strip(viaBuilder));
+    } finally {
+      await db.close();
+    }
+  });
+});

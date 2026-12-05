@@ -20,6 +20,41 @@ export interface EmbeddingStrategy {
   isAvailable(): Promise<boolean>;
 }
 
+/** 32-bit string hash used by the simple-hash embedding (absolute value). */
+export function simpleHash(text: string): number {
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash = hash & hash; // Convert to 32-bit integer
+  }
+  return Math.abs(hash);
+}
+
+/**
+ * The deterministic simple-hash embedding (L2-normalised). This is the only copy:
+ * stored `simple-hash` pattern embeddings and every query-side fallback must come
+ * from this function so they live in the same vector space.
+ */
+export function simpleHashEmbedding(text: string, dimensions = 384): number[] {
+  const words = text.toLowerCase().split(/\s+/);
+  const embedding: number[] = Array<number>(dimensions).fill(0);
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const wordHash = simpleHash(word);
+
+    for (let j = 0; j < Math.min(word.length, 10); j++) {
+      const charCode = word.charCodeAt(j);
+      const position = (wordHash + j + i * 7) % embedding.length;
+      embedding[position] += (charCode / 255) * 0.5 + Math.sin(wordHash * j) * 0.3;
+    }
+  }
+
+  const norm = Math.sqrt(embedding.reduce((sum, val) => sum + val * val, 0));
+  return embedding.map(val => val / (norm || 1));
+}
+
 /**
  * Simple Hash-based Embedding Strategy (fallback)
  */
@@ -29,28 +64,9 @@ export class SimpleHashEmbeddingStrategy implements EmbeddingStrategy {
   readonly model = 'simplified-hash';
 
   async generateEmbedding(text: string): Promise<EmbeddingVector> {
-    const words = text.toLowerCase().split(/\s+/);
-    const embedding: number[] = Array<number>(this.dimensions).fill(0);
-
-    // Improved hash-based algorithm
-    for (let i = 0; i < words.length; i++) {
-      const word = words[i];
-      const wordHash = this.simpleHash(word);
-
-      for (let j = 0; j < Math.min(word.length, 10); j++) {
-        const charCode = word.charCodeAt(j);
-        const position = (wordHash + j + i * 7) % embedding.length;
-        embedding[position] += (charCode / 255) * 0.5 + Math.sin(wordHash * j) * 0.3;
-      }
-    }
-
-    // Normalize the embedding
-    const norm = Math.sqrt(embedding.reduce((sum, val) => sum + val * val, 0));
-    const normalizedValues = embedding.map(val => val / (norm || 1));
-
     return Promise.resolve({
       dimensions: this.dimensions,
-      values: normalizedValues,
+      values: simpleHashEmbedding(text, this.dimensions),
       model: this.model,
       normalized: true,
     });
@@ -64,15 +80,6 @@ export class SimpleHashEmbeddingStrategy implements EmbeddingStrategy {
     return Promise.resolve(true); // Always available as fallback
   }
 
-  private simpleHash(text: string): number {
-    let hash = 0;
-    for (let i = 0; i < text.length; i++) {
-      const char = text.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash; // Convert to 32-bit integer
-    }
-    return Math.abs(hash);
-  }
 }
 
 /**

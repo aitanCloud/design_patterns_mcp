@@ -4,12 +4,16 @@
  */
 import { DatabaseManager } from './database-manager.js';
 import { VectorOperationsService } from './vector-operations.js';
-import { PatternRecommendation, ImplementationGuidance, AlternativePattern } from '../models/recommendation.js';
+import { PatternRecommendation } from '../models/recommendation.js';
 import { PatternAnalyzer } from './pattern-analyzer.js';
 import { CacheService } from './cache.js';
 import { structuredLogger } from '../utils/logger.js';
-import { parseTags, parseArrayProperty } from '../utils/parse-tags.js';
+import { parseTags } from '../utils/parse-tags.js';
 import { EmbeddingServiceAdapter } from '../adapters/embedding-service-adapter.js';
+import { simpleHashEmbedding } from '../strategies/embedding-strategy.js';
+import { DynamicAlphaTuner } from '../handlers/hybrid-search-combiner.js';
+import { RecommendationBuilder } from '../handlers/recommendation-builder.js';
+import type { DynamicAlphaResult } from '../types/search-types.js';
 
 
 // Define CodeAnalysisResult interface locally since it's not exported in compiled JS
@@ -79,171 +83,6 @@ interface MatchResult {
   };
 }
 
-interface DetailedPattern {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  when_to_use: string[];
-  benefits: string[];
-  drawbacks: string[];
-  use_cases: string[];
-  complexity: string;
-  tags: string[];
-  created_at: string;
-  updated_at: string;
-}
-
-interface PatternImplementation {
-  id: string;
-  language: string;
-  code: string;
-  explanation: string;
-}
-
-interface QueryAnalysis {
-  queryLength: number;
-  wordCount: number;
-  technicalTermCount: number;
-  exploratoryScore: number;
-  specificityScore: number;
-  hasCodeSnippet: boolean;
-  entropy: number;
-}
-
-interface DynamicAlphaResult {
-  semanticAlpha: number;
-  keywordAlpha: number;
-  queryType: 'exploratory' | 'specific' | 'balanced';
-  confidence: number;
-  analysis: QueryAnalysis;
-}
-
-// Technical keywords that suggest more specific/semantic search
-const TECHNICAL_KEYWORDS = [
-  'pattern', 'architecture', 'design', 'algorithm', 'data', 'structure',
-  'interface', 'abstract', 'factory', 'singleton', 'observer', 'strategy',
-  'decorator', 'adapter', 'bridge', 'proxy', 'facade', 'flyweight', 'chain',
-  'command', 'mediator', 'memento', 'state', 'template', 'visitor', 'iterator'
-];
-
-// Query type indicators
-const EXPLORATORY_WORDS = ['best', 'good', 'how', 'what', 'why', 'explain', 'learn', 'understand'];
-const SPECIFIC_WORDS = ['implement', 'code', 'example', 'use', 'apply', 'create', 'write'];
-
-/**
- * Dynamic Alpha Tuner - Implements Dynamic Alpha Tuning for Hybrid Retrieval (2025)
- * Adjusts the weight between semantic and keyword search based on query characteristics
- * Based on research: "DAT: Dynamic Alpha Tuning for Hybrid Retrieval in RAG" (2025)
- */
-class DynamicAlphaTuner {
-  calculateAlpha(query: string): DynamicAlphaResult {
-    const analysis = this.analyzeQuery(query);
-    const { semanticAlpha, keywordAlpha, queryType, confidence } = this.computeAlphaFromAnalysis(analysis);
-
-    return {
-      semanticAlpha,
-      keywordAlpha,
-      queryType,
-      confidence,
-      analysis,
-    };
-  }
-
-  private analyzeQuery(query: string): QueryAnalysis {
-    const normalizedQuery = query.toLowerCase();
-    const words = normalizedQuery.split(/\s+/).filter(w => w.length > 0);
-    const queryLength = query.length;
-    const wordCount = words.length;
-
-    const technicalTermCount = words.filter(word =>
-      TECHNICAL_KEYWORDS.some(keyword => word.includes(keyword))
-    ).length;
-
-    const exploratoryScore = EXPLORATORY_WORDS.reduce((score, word) => {
-      return score + (normalizedQuery.includes(word) ? 0.15 : 0);
-    }, 0);
-
-    const specificityScore = SPECIFIC_WORDS.reduce((score, word) => {
-      return score + (normalizedQuery.includes(word) ? 0.12 : 0);
-    }, 0);
-
-    const hasCodeSnippet = /`[^`]+`|\{[^{]+\}|\([^(]+\)/.test(query);
-
-    const uniqueChars = new Set(query).size;
-    const entropy = uniqueChars / Math.max(queryLength, 1);
-
-    return {
-      queryLength,
-      wordCount,
-      technicalTermCount,
-      exploratoryScore: Math.min(exploratoryScore, 0.5),
-      specificityScore: Math.min(specificityScore, 0.5),
-      hasCodeSnippet,
-      entropy,
-    };
-  }
-
-  private computeAlphaFromAnalysis(analysis: QueryAnalysis): Omit<DynamicAlphaResult, 'analysis'> {
-    let semanticAlpha: number;
-    let keywordAlpha: number;
-    let queryType: 'exploratory' | 'specific' | 'balanced';
-    let confidence: number;
-
-    if (analysis.wordCount <= 2 && analysis.specificityScore > 0.2) {
-      semanticAlpha = 0.3;
-      keywordAlpha = 0.7;
-      queryType = 'specific';
-      confidence = 0.7;
-    } else if (analysis.wordCount > 5 && analysis.exploratoryScore > 0.2) {
-      semanticAlpha = 0.7;
-      keywordAlpha = 0.3;
-      queryType = 'exploratory';
-      confidence = 0.75;
-    } else if (analysis.technicalTermCount > 0 && analysis.wordCount > 3) {
-      semanticAlpha = 0.6;
-      keywordAlpha = 0.4;
-      queryType = 'exploratory';
-      confidence = 0.65;
-    } else if (analysis.hasCodeSnippet) {
-      semanticAlpha = 0.4;
-      keywordAlpha = 0.6;
-      queryType = 'specific';
-      confidence = 0.6;
-    } else if (analysis.entropy > 0.6 && analysis.wordCount > 3) {
-      semanticAlpha = 0.65;
-      keywordAlpha = 0.35;
-      queryType = 'exploratory';
-      confidence = 0.55;
-    } else {
-      semanticAlpha = 0.5;
-      keywordAlpha = 0.5;
-      queryType = 'balanced';
-      confidence = 0.5;
-    }
-
-    if (analysis.queryLength > 100) {
-      semanticAlpha += 0.1;
-      keywordAlpha -= 0.1;
-    } else if (analysis.queryLength < 30) {
-      semanticAlpha -= 0.15;
-      keywordAlpha += 0.15;
-    }
-
-    const total = semanticAlpha + keywordAlpha;
-    semanticAlpha = semanticAlpha / total;
-    keywordAlpha = keywordAlpha / total;
-
-    return {
-      semanticAlpha: Math.max(0.1, Math.min(0.9, semanticAlpha)),
-      keywordAlpha: Math.max(0.1, Math.min(0.9, keywordAlpha)),
-      queryType,
-      confidence: Math.min(0.9, confidence + (analysis.technicalTermCount * 0.05)),
-    };
-  }
-}
-
-
 export class PatternMatcher {
   private db: DatabaseManager;
   private vectorOps: VectorOperationsService;
@@ -252,6 +91,7 @@ export class PatternMatcher {
   private embeddingAdapter: EmbeddingServiceAdapter | null = null;
   private cache: CacheService;
   private dynamicAlphaTuner: DynamicAlphaTuner;
+  private recommendationBuilder: RecommendationBuilder;
 
   constructor(
     db: DatabaseManager,
@@ -265,6 +105,7 @@ export class PatternMatcher {
     this.patternAnalyzer = new PatternAnalyzer();
     this.cache = cache ?? new CacheService();
     this.dynamicAlphaTuner = new DynamicAlphaTuner();
+    this.recommendationBuilder = new RecommendationBuilder(db);
 
     // Embedding adapter will be initialized lazily in generateQueryEmbedding
   }
@@ -636,59 +477,14 @@ export class PatternMatcher {
     }
 
   /**
-   * Build pattern recommendations from matches
+   * Build recommendations for the ranked matches (shared with the SearchMediator
+   * pipeline: one RecommendationBuilder, D4).
    */
   private buildRecommendations(
     matches: MatchResult[],
     request: PatternRequest
   ): PatternRecommendation[] {
-    const recommendations: PatternRecommendation[] = [];
-
-    for (let i = 0; i < matches.length; i++) {
-      const match = matches[i];
-      const pattern = this.getDetailedPattern(match.pattern.id);
-
-      if (pattern) {
-        const recommendation: PatternRecommendation = {
-          id: crypto.randomUUID(),
-          requestId: request.id,
-          pattern: {
-            id: pattern.id,
-            name: pattern.name,
-            category: pattern.category,
-            description: pattern.description,
-            complexity: pattern.complexity,
-            tags: pattern.tags,
-          },
-          confidence: match.confidence,
-          rank: i + 1,
-          justification: {
-            primaryReason: match.reasons[0] || 'Pattern matches query requirements',
-            supportingReasons: match.reasons.slice(1),
-            problemFit: this.generateProblemFit(match, request),
-            benefits: pattern.benefits || [],
-            drawbacks: pattern.drawbacks || [],
-          },
-          implementation: this.generateImplementationGuidance(pattern, request),
-          alternatives: this.findAlternatives(pattern.id, matches),
-          context: {
-            projectContext: this.extractProjectContext(request),
-            teamContext: this.extractTeamContext(request),
-            technologyFit: {
-              fitScore: 0.8, // Simplified
-              reasons: ['Good fit for the specified programming language'],
-              compatibleTech: [request.programmingLanguage ?? 'typescript'],
-              incompatibleTech: [],
-              integrationRequirements: [],
-            },
-          },
-        };
-
-        recommendations.push(recommendation);
-      }
-    }
-
-    return recommendations;
+    return this.recommendationBuilder.buildRecommendations(matches, request);
   }
 
   /**
@@ -736,43 +532,10 @@ export class PatternMatcher {
    * Fallback embedding generation using simple hash (legacy behavior)
    */
   private generateFallbackEmbedding(query: string): number[] {
-    const words = query.toLowerCase().split(/\s+/);
-    const embedding = new Array(384).fill(0) as number[]; // Match all-MiniLM-L6-v2 dimensions
-
-    // Create a simple hash-based embedding
-    for (let i = 0; i < words.length; i++) {
-      const word = words[i];
-      const wordHash = this.simpleHash(word);
-
-      for (let j = 0; j < Math.min(word.length, 10); j++) {
-        const charCode = word.charCodeAt(j);
-        const position = (wordHash + j + i * 7) % embedding.length;
-        // Improved algorithm to avoid zeros
-        embedding[position] += (charCode / 255) * 0.5 + Math.sin(wordHash * j) * 0.3;
-      }
-    }
-
-    // Normalize the embedding
-    const norm = Math.sqrt(embedding.reduce((sum: number, val: number) => sum + val * val, 0));
-    const normalizedEmbedding: number[] = embedding.map((val: number) => val / (norm || 1));
-
+    const embedding = simpleHashEmbedding(query);
     // Cache the embedding for 1 hour
-    this.cache.setEmbeddings(query, normalizedEmbedding, 3600000);
-
-    return normalizedEmbedding;
-  }
-
-  /**
-   * Simple hash function (same as generate-embeddings.ts)
-   */
-  private simpleHash(text: string): number {
-    let hash = 0;
-    for (let i = 0; i < text.length; i++) {
-      const char = text.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash; // Convert to 32-bit integer
-    }
-    return Math.abs(hash);
+    this.cache.setEmbeddings(query, embedding, 3600000);
+    return embedding;
   }
 
   /**
@@ -831,165 +594,6 @@ export class PatternMatcher {
     }
 
     return reasons.length > 0 ? reasons : ['Keyword-based pattern match'];
-  }
-
-  /**
-   * Generate problem-solution fit explanation
-   */
-  private generateProblemFit(match: MatchResult, request: PatternRequest): string {
-    return `This pattern addresses your requirement for "${request.query}" by providing a proven solution for ${match.pattern.category.toLowerCase()} scenarios.`;
-  }
-
-  /**
-   * Generate implementation guidance
-   */
-  private generateImplementationGuidance(
-    pattern: DetailedPattern,
-    request: PatternRequest
-  ): ImplementationGuidance {
-    const implementations = this.getPatternImplementations(
-      pattern.id,
-      request.programmingLanguage
-    );
-
-    return {
-      steps: [
-        'Analyze your current code structure',
-        'Identify where the pattern applies',
-        'Implement the pattern following the examples',
-        'Test the implementation',
-        'Refactor as needed',
-      ],
-      examples: implementations.map((impl: PatternImplementation) => ({
-        language: impl.language,
-        title: `${pattern.name} in ${impl.language}`,
-        code: impl.code,
-        explanation: impl.explanation,
-      })),
-      dependencies: [],
-      configuration: [],
-      testing: {
-        unitTests: ['Test pattern implementation', 'Test edge cases'],
-        integrationTests: ['Test pattern interaction with existing code'],
-        testScenarios: ['Normal operation', 'Error conditions', 'Boundary cases'],
-      },
-      performance: {
-        impact: 'medium',
-        memoryUsage: 'Minimal additional memory',
-        cpuUsage: 'Negligible CPU overhead',
-        optimizations: ['Consider lazy initialization', 'Use appropriate caching'],
-        monitoring: ['Monitor pattern usage', 'Track performance metrics'],
-      },
-    };
-  }
-
-  /**
-   * Find alternative patterns
-   */
-  private findAlternatives(patternId: string, allMatches: MatchResult[]): AlternativePattern[] {
-    // Get related patterns from database
-    const relatedPatterns = this.db.query<{
-      target_pattern_id: string;
-      type: string;
-      description: string;
-    }>(
-      `
-      SELECT target_pattern_id, type, description
-      FROM pattern_relationships
-      WHERE source_pattern_id = ? AND type IN ('alternative', 'similar')
-    `,
-      [patternId]
-    );
-
-    return relatedPatterns.slice(0, 3).map(rel => {
-      const foundPattern = allMatches.find(m => m.pattern.id === rel.target_pattern_id)?.pattern;
-      return {
-        id: rel.target_pattern_id,
-        name: foundPattern?.name ?? 'Unknown Pattern',
-        category: foundPattern?.category ?? 'Unknown',
-        reason: rel.description,
-        score: 0.7, // Default score for alternatives
-      };
-    });
-  }
-
-  /**
-   * Get detailed pattern information
-   */
-  private getDetailedPattern(patternId: string): DetailedPattern | null {
-    const pattern = this.db.queryOne<{
-      id: string;
-      name: string;
-      category: string;
-      description: string;
-      when_to_use: string | null;
-      benefits: string | null;
-      drawbacks: string | null;
-      use_cases: string | null;
-      complexity: string | null;
-      tags: string | null;
-      created_at: string;
-      updated_at: string;
-    }>(
-      `
-      SELECT id, name, category, description, when_to_use, benefits, drawbacks,
-             use_cases, complexity, tags, created_at, updated_at
-      FROM patterns WHERE id = ?
-    `,
-      [patternId]
-    );
-
-    if (!pattern) return null;
-
-    return {
-      id: pattern.id,
-      name: pattern.name,
-      category: pattern.category,
-      description: pattern.description,
-      when_to_use: parseArrayProperty(pattern.when_to_use, 'when_to_use'),
-      benefits: parseArrayProperty(pattern.benefits, 'benefits'),
-      drawbacks: parseArrayProperty(pattern.drawbacks, 'drawbacks'),
-      use_cases: parseArrayProperty(pattern.use_cases, 'use_cases'),
-      complexity: pattern.complexity ?? 'Medium',
-      tags: parseArrayProperty(pattern.tags, 'tags'),
-      created_at: pattern.created_at,
-      updated_at: pattern.updated_at,
-    };
-  }
-
-  /**
-   * Get pattern implementations
-   */
-  private getPatternImplementations(patternId: string, language?: string): PatternImplementation[] {
-    let sql =
-      'SELECT id, language, code, explanation FROM pattern_implementations WHERE pattern_id = ?';
-    const params: string[] = [patternId];
-
-    if (language) {
-      sql += ' AND language = ?';
-      params.push(language);
-    }
-
-    sql += ' ORDER BY language, created_at DESC';
-
-    const implementations = this.db.query<PatternImplementation>(sql, params);
-    return implementations.slice(0, 3); // Return top 3 implementations
-  }
-
-  /**
-   * Extract project context from request
-   */
-  private extractProjectContext(_request: PatternRequest): string {
-    // Simplified context extraction
-    return 'Medium-sized established project with standard architecture patterns';
-  }
-
-  /**
-   * Extract team context from request
-   */
-  private extractTeamContext(_request: PatternRequest): string {
-    // Simplified context extraction
-    return 'Medium-sized team with intermediate experience, prefers examples and documentation';
   }
 
   /**

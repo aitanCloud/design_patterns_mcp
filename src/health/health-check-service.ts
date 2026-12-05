@@ -51,53 +51,8 @@ export class HealthCheckService implements HealthService {
   }
 
   async checkAll(): Promise<HealthReport> {
-    const startTime = Date.now();
     const checks = this.registry.getAll().filter(check => check.isEnabled?.() ?? true);
-
-    const results: HealthCheckResult[] = [];
-
-    // Run all checks in parallel with timeout
-    const checkPromises = checks.map(async (check) => {
-      try {
-        const timeoutPromise = new Promise<never>((_, reject) => {
-          setTimeout(() => reject(new Error(`Health check timeout: ${check.name}`)), check.timeout ?? this.config.timeout);
-        });
-
-        const result = await Promise.race([check.check(), timeoutPromise]);
-        results.push(result);
-      } catch (error) {
-        // Create failed result for timed out or errored checks
-        const failedResult: HealthCheckResult = {
-          name: check.name,
-          status: HealthStatus.UNHEALTHY,
-          message: `Health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          timestamp: new Date().toISOString(),
-          duration: Date.now() - startTime,
-          error: error instanceof Error ? error : new Error(String(error)),
-          severity: HealthCheckSeverity.HIGH,
-          tags: check.tags
-        };
-        results.push(failedResult);
-      }
-    });
-
-    await Promise.allSettled(checkPromises);
-
-    const duration = Date.now() - startTime;
-    const overall = HealthUtils.calculateOverallStatus(results);
-    const summary = HealthUtils.createSummary(results);
-
-    return {
-      overall,
-      timestamp: new Date().toISOString(),
-      duration,
-      checks: results,
-      summary,
-      metadata: {
-        version: process.env.npm_package_version ?? '1.0.0',
-        environment: process.env.NODE_ENV ?? 'development'
-      }
-    };
+    return this.runChecks(checks);
   }
 
   async check(name: string): Promise<HealthCheckResult> {
@@ -117,75 +72,64 @@ export class HealthCheckService implements HealthService {
       };
     }
 
-    try {
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error(`Health check timeout: ${name}`)), check.timeout ?? this.config.timeout);
-      });
-
-      return await Promise.race([check.check(), timeoutPromise]);
-    } catch (error) {
-      return {
-        name,
-        status: HealthStatus.UNHEALTHY,
-        message: `Health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        timestamp: new Date().toISOString(),
-        duration: 0,
-        error: error instanceof Error ? error : new Error(String(error)),
-        severity: HealthCheckSeverity.HIGH,
-        tags: check.tags
-      };
-    }
+    return this.runCheck(check);
   }
 
   async checkByTags(tags: string[]): Promise<HealthReport> {
-    const checks = this.registry.getByTags(tags);
+    const checks = this.registry.getByTags(tags).filter(check => check.isEnabled?.() ?? true);
+    return this.runChecks(checks);
+  }
+
+  /**
+   * Run checks in parallel and aggregate them into a report.
+   */
+  private async runChecks(checks: HealthCheck[]): Promise<HealthReport> {
     const startTime = Date.now();
-
-    const results: HealthCheckResult[] = [];
-
-    // Run filtered checks
-    const checkPromises = checks
-      .filter(check => check.isEnabled?.() ?? true)
-      .map(async (check) => {
-        try {
-          const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error(`Health check timeout: ${check.name}`)), check.timeout ?? this.config.timeout);
-          });
-
-          const result = await Promise.race([check.check(), timeoutPromise]);
-          results.push(result);
-        } catch (error) {
-          const failedResult: HealthCheckResult = {
-            name: check.name,
-            status: HealthStatus.UNHEALTHY,
-            message: `Health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-            timestamp: new Date().toISOString(),
-            duration: Date.now() - startTime,
-            error: error instanceof Error ? error : new Error(String(error)),
-            severity: HealthCheckSeverity.HIGH,
-            tags: check.tags
-          };
-          results.push(failedResult);
-        }
-      });
-
-    await Promise.allSettled(checkPromises);
-
-    const duration = Date.now() - startTime;
-    const overall = HealthUtils.calculateOverallStatus(results);
-    const summary = HealthUtils.createSummary(results);
+    const results = await Promise.all(checks.map(check => this.runCheck(check)));
 
     return {
-      overall,
+      overall: HealthUtils.calculateOverallStatus(results),
       timestamp: new Date().toISOString(),
-      duration,
+      duration: Date.now() - startTime,
       checks: results,
-      summary,
+      summary: HealthUtils.createSummary(results),
       metadata: {
         version: process.env.npm_package_version ?? '1.0.0',
         environment: process.env.NODE_ENV ?? 'development'
       }
     };
+  }
+
+  /**
+   * Run one check against its timeout. Never rejects: a timeout or a thrown error
+   * becomes an UNHEALTHY result carrying the error. The timer is always cleared.
+   */
+  private async runCheck(check: HealthCheck): Promise<HealthCheckResult> {
+    const startTime = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`Health check timeout: ${check.name}`)),
+        check.timeout ?? this.config.timeout
+      );
+    });
+
+    try {
+      return await Promise.race([check.check(), timeoutPromise]);
+    } catch (error) {
+      return {
+        name: check.name,
+        status: HealthStatus.UNHEALTHY,
+        message: `Health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        timestamp: new Date().toISOString(),
+        duration: Date.now() - startTime,
+        error: error instanceof Error ? error : new Error(String(error)),
+        severity: HealthCheckSeverity.HIGH,
+        tags: check.tags
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   getRegistry(): HealthCheckRegistry {

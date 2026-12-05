@@ -5,7 +5,15 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { LoggingStrategy, LogEntry as StrategyLogEntry, LogLevel, LogData, toLogRecord } from '../strategies/logging-strategy.js';
+import {
+  LoggingStrategy,
+  LogEntry as StrategyLogEntry,
+  LogLevel,
+  LogData,
+  toLogRecord,
+  textLineFor,
+  writeDiagnosticLine,
+} from '../strategies/logging-strategy.js';
 
 interface LogEntry {
   timestamp: string;
@@ -173,7 +181,7 @@ export class Logger {
     const formattedEntry = this.formatEntry(entry);
 
     if (this.config.enableConsole) {
-      this.writeToConsole(entry, formattedEntry);
+      writeDiagnosticLine(formattedEntry, entry.level, this.config.format === 'text');
     }
 
     if (this.config.enableFile && this.config.logFile) {
@@ -201,47 +209,7 @@ export class Logger {
         } : undefined
       });
     } else {
-      const levelStr = LogLevel[entry.level].padEnd(5);
-      const serviceStr = entry.service.padEnd(20);
-      const correlationStr = entry.correlationId ? `[${entry.correlationId}] ` : '';
-      const durationStr = entry.duration ? ` (${entry.duration}ms)` : '';
-      const dataStr = entry.data ? ` ${JSON.stringify(entry.data)}` : '';
-      const errorStr = entry.error ? ` Error: ${entry.error.message}` : '';
-
-      return `${entry.timestamp} ${levelStr} ${serviceStr} ${correlationStr}${entry.message}${durationStr}${dataStr}${errorStr}`;
-    }
-  }
-
-  /**
-   * Write to console with appropriate coloring
-   */
-  private writeToConsole(entry: LogEntry, formattedEntry: string): void {
-    // MCP stdio protocol: stdout is reserved EXCLUSIVELY for JSON-RPC frames.
-    // ALL diagnostic logs MUST go to stderr, otherwise the stdio transport
-    // corrupts the protocol stream. ANSI colors only when stderr is a TTY.
-    const stream = process.stderr;
-    const useColor = process.stderr.isTTY === true;
-
-    if (this.config.format === 'text' && useColor) {
-      // Add ANSI color codes for text format
-      const color = this.getColorForLevel(entry.level);
-      stream.write(`${color}${formattedEntry}\x1b[0m\n`);
-    } else {
-      stream.write(`${formattedEntry}\n`);
-    }
-  }
-
-  /**
-   * Get ANSI color code for log level
-   */
-  private getColorForLevel(level: LogLevel): string {
-    switch (level) {
-      case LogLevel.DEBUG: return '\x1b[36m'; // Cyan
-      case LogLevel.INFO: return '\x1b[32m';  // Green
-      case LogLevel.WARN: return '\x1b[33m';  // Yellow
-      case LogLevel.ERROR: return '\x1b[31m'; // Red
-      case LogLevel.FATAL: return '\x1b[35m'; // Magenta
-      default: return '\x1b[0m'; // Reset
+      return textLineFor(entry);
     }
   }
 

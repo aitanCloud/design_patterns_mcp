@@ -7,6 +7,7 @@ import { VectorOperationsService } from './vector-operations';
 import { EmbeddingServiceAdapter } from '../adapters/embedding-service-adapter.js';
 import { VectorSearchResult } from '../models/vector.js';
 import { logger } from './logger.js';
+import { simpleHashEmbedding } from '../strategies/embedding-strategy.js';
 
 interface SemanticSearchConfig {
   modelName: string;
@@ -186,37 +187,7 @@ export class SemanticSearchService {
    * Fallback embedding generation using simple hash (legacy behavior)
    */
   private generateFallbackEmbedding(text: string): number[] {
-    const words = text.toLowerCase().split(/\s+/);
-    const embedding = Array.from({ length: 384 }, () => 0); // Match all-MiniLM-L6-v2 dimensions
-
-    // Create a simple hash-based embedding
-    for (let i = 0; i < words.length; i++) {
-      const word = words[i];
-      const wordHash = this.simpleHash(word);
-
-      for (let j = 0; j < Math.min(word.length, 10); j++) {
-        const charCode = word.charCodeAt(j);
-        const position = (wordHash + j + i * 7) % embedding.length;
-        embedding[position] = ((embedding[position] + charCode / 255) % 2) - 1; // Normalize to [-1, 1]
-      }
-    }
-
-    // Normalize the embedding
-    const norm = Math.sqrt(embedding.reduce((sum: number, val: number) => sum + val * val, 0));
-    return embedding.map((val: number) => val / (norm || 1));
-  }
-
-  /**
-   * Simple hash function for text
-   */
-  private simpleHash(text: string): number {
-    let hash = 0;
-    for (let i = 0; i < text.length; i++) {
-      const char = text.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash; // Convert to 32-bit integer
-    }
-    return Math.abs(hash);
+    return simpleHashEmbedding(text);
   }
 
   /**

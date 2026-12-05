@@ -15,6 +15,7 @@ import type {
   SearchHandler,
   SemanticSearchHandlerConfig,
 } from '../types/search-types.js';
+import { simpleHashEmbedding } from '../strategies/embedding-strategy.js';
 
 const DEFAULT_CONFIG: SemanticSearchHandlerConfig = {
   maxResults: 10,
@@ -144,35 +145,7 @@ export class SemanticSearchHandler implements SearchHandler {
    * Fallback embedding generation using simple hash
    */
   private generateFallbackEmbedding(query: string): number[] {
-    const words = query.toLowerCase().split(/\s+/);
-    const embedding = new Array(384).fill(0) as number[];
-
-    for (let i = 0; i < words.length; i++) {
-      const word = words[i];
-      const wordHash = this.simpleHash(word);
-
-      for (let j = 0; j < Math.min(word.length, 10); j++) {
-        const charCode = word.charCodeAt(j);
-        const position = (wordHash + j + i * 7) % embedding.length;
-        embedding[position] += (charCode / 255) * 0.5 + Math.sin(wordHash * j) * 0.3;
-      }
-    }
-
-    // Normalize
-    const norm = Math.sqrt(embedding.reduce((sum, val) => sum + val * val, 0));
-    return embedding.map((val) => val / (norm || 1));
+    return simpleHashEmbedding(query);
   }
 
-  /**
-   * Simple hash function
-   */
-  private simpleHash(text: string): number {
-    let hash = 0;
-    for (let i = 0; i < text.length; i++) {
-      const char = text.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash;
-    }
-    return Math.abs(hash);
-  }
 }
