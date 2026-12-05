@@ -139,15 +139,22 @@ export class DatabaseManager {
    * over the target (rename is atomic within a filesystem), so a failed or partial
    * write never replaces the previous database. The temp file is removed on failure.
    * The connection stays open on failure so the caller can retry close().
+   * A symlinked path is resolved first, so the link survives and its target is updated,
+   * and the replaced file's permission bits carry over to the new one.
    */
   private async writeFileAtomically(data: Buffer): Promise<void> {
-    const target = this.config.filename;
+    const target = await this.resolveWriteTarget(this.config.filename);
+    const previousMode = await fs.promises.stat(target).then(
+      st => st.mode & 0o7777,
+      () => null // a new database: the process umask decides, as for any new file
+    );
     const temp = path.join(
       path.dirname(target),
       `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`
     );
     try {
       await fs.promises.writeFile(temp, data);
+      if (previousMode !== null) await fs.promises.chmod(temp, previousMode);
       await fs.promises.rename(temp, target);
     } catch (error) {
       await fs.promises.rm(temp, { force: true }).catch((cleanupError: unknown) => {
@@ -156,6 +163,16 @@ export class DatabaseManager {
           error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
         });
       });
+      throw error;
+    }
+  }
+
+  /** The real path behind `filename`; a file that does not exist yet is written as named. */
+  private async resolveWriteTarget(filename: string): Promise<string> {
+    try {
+      return await fs.promises.realpath(filename);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return filename;
       throw error;
     }
   }

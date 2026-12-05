@@ -50,7 +50,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **BR-6** Writing the database file back (`DatabaseManager.close()` on a writable database) is
   atomic: the new image goes to a temporary file in the same directory and is renamed over the
   target, so a failed write leaves the previous file intact. The failure is logged and rethrown.
-  An in-memory (`:memory:`) database is never written to a file.
+  An in-memory (`:memory:`) database is never written to a file. A symlinked path is resolved
+  first (the link survives, its target is updated) and the replaced file's permission bits are
+  kept.
 - **BR-7** Every outbound network call (Ollama embeddings and health probe) has a timeout.
   Transient failures (network error, timeout, HTTP 408/429/5xx) are retried a bounded number of
   times with backoff; permanent failures (other 4xx, malformed body) are not retried. Each
@@ -61,7 +63,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   responses and its health check says so.
 - **BR-10** A Transformers.js load failure is logged with its cause and the strategy reports
   unavailable, so the factory falls back; a later call may retry the load, at most
-  `MAX_INIT_ATTEMPTS` (3) times per process.
+  `MAX_INIT_ATTEMPTS` (3) times per process. The load state is shared by every strategy
+  instance (the factory creates them freely), each attempt is bounded by `INIT_TIMEOUT_MS`
+  (120 s), and a download that outlives its attempt's timeout is awaited by the next attempt,
+  never duplicated.
 - **BR-11** HTTP mode binds `127.0.0.1` unless `HTTP_BIND_HOST` says otherwise, and requires
   `HTTP_AUTH_TOKEN` (Bearer or `x-api-key`) on every route when the token is set (ES-13).
 - **BR-12** Migrations are read from `<package root>/migrations` (resolved from the module's
@@ -73,8 +78,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   vectors and for query vectors alike, so the two always agree. Pinned by
   `tests/unit/simple-hash-embedding-consistency.test.ts`.
 - **BR-14** Hybrid search uses one `DynamicAlphaTuner` and recommendations one
-  `RecommendationBuilder` (`src/search/handlers/`); `PatternMatcher` delegates to them rather
-  than keeping copies. Pinned by `tests/unit/search-handlers.test.ts`.
+  `RecommendationBuilder` (`src/handlers/`); `PatternMatcher` delegates to them rather
+  than keeping copies. The merge keeps each caller's ranking: a 1-2 word query is "specific"
+  above specificity 0.1 (one specific word) for the hybrid handler and above 0.2 (two words) for
+  `PatternMatcher`, as on master. Pinned by `tests/unit/search-handlers.test.ts`.
 
 ## 5. Functional requirements
 
@@ -175,3 +182,6 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
     and a second `DynamicAlphaTuner` whose thresholds had drifted.
   - `d50c086` BR-5, BR-6 (including `:memory:`), BR-7, BR-8, BR-10.
   - `95d8f5c` BR-4 corrected (the server migrates and seeds at startup), BR-12 added.
+  - Review fixes (D11): BR-14 per-caller threshold (the D4 merge had moved PatternMatcher onto
+    the handler's 0.1); BR-10 bound made per process across instances, with no duplicate
+    download after a timeout; BR-6 keeps symlinks and file mode; FR-7 `tests/temp/` ignored.

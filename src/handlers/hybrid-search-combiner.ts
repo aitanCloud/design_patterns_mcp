@@ -65,6 +65,14 @@ const DEFAULT_CONFIG: HybridCombinerConfig = {
  * Adjusts the weight between semantic and keyword search based on query characteristics
  */
 export class DynamicAlphaTuner {
+  /**
+   * A 1-2 word query is "specific" when its specificity score is above this. Scores are
+   * sums of 0.12 per specific word, so 0.1 means one word and 0.2 two. Each caller keeps
+   * the threshold it had before the copies were merged (SPEC BR-14): the hybrid handler
+   * 0.1, PatternMatcher 0.2.
+   */
+  constructor(private readonly specificityThreshold = 0.1) {}
+
   calculateAlpha(query: string): DynamicAlphaResult {
     const analysis = this.analyzeQuery(query);
     const { semanticAlpha, keywordAlpha, queryType, confidence } =
@@ -121,7 +129,7 @@ export class DynamicAlphaTuner {
     let queryType: 'exploratory' | 'specific' | 'balanced';
     let confidence: number;
 
-    if (analysis.wordCount <= 2 && analysis.specificityScore >= 0.1) {
+    if (analysis.wordCount <= 2 && analysis.specificityScore > this.specificityThreshold) {
       semanticAlpha = 0.3;
       keywordAlpha = 0.7;
       queryType = 'specific';

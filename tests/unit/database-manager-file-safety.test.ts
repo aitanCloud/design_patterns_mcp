@@ -77,6 +77,45 @@ describe('DatabaseManager file safety', () => {
     expect(readdirSync(dir)).toEqual(['data.db']);
     expect(errorLog).toHaveBeenCalled();
   });
+
+  it('BR-6: write-back keeps the file mode of the database it replaces', async () => {
+    const file = path.join(dir, 'private.db');
+    const first = new DatabaseManager({ filename: file });
+    await first.initialize();
+    first.execute('CREATE TABLE t (x INTEGER)');
+    await first.close();
+    fs.chmodSync(file, 0o600);
+
+    const second = new DatabaseManager({ filename: file });
+    await second.initialize();
+    second.execute('INSERT INTO t VALUES (1)');
+    await second.close();
+
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it('BR-6: write-back through a symlink updates the target and keeps the link', async () => {
+    fs.mkdirSync(path.join(dir, 'real'));
+    const target = path.join(dir, 'real', 'data.db');
+    const link = path.join(dir, 'link.db');
+    const first = new DatabaseManager({ filename: target });
+    await first.initialize();
+    first.execute('CREATE TABLE t (x INTEGER)');
+    await first.close();
+    fs.symlinkSync(target, link);
+
+    const second = new DatabaseManager({ filename: link });
+    await second.initialize();
+    second.execute('INSERT INTO t VALUES (42)');
+    await second.close();
+
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    const reopened = new DatabaseManager({ filename: target, options: { readonly: true } });
+    await reopened.initialize();
+    expect(reopened.query<{ x: number }>('SELECT x FROM t')).toEqual([{ x: 42 }]);
+    await reopened.close();
+    expect(readdirSync(dir).sort()).toEqual(['link.db', 'real']);
+  });
 });
 
 describe('DatabaseManager :memory:', () => {

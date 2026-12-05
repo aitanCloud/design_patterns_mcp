@@ -17,13 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an empty catalog. Migrations now resolve from the package and ship in the npm package
   (SPEC BR-12).
 - Transformers.js embeddings never loaded under bun (sharp's native binary was missing); they
-  load now. A load failure is logged and retried at most 3 times (BR-10).
+  load now. A load failure is logged and retried at most 3 times per process, never as a
+  second concurrent download (BR-10).
 - Ollama calls have timeouts and a bounded retry of transient failures, and their response
   body is validated (BR-7, BR-8).
 - A missing read-only database fails with its path instead of starting empty (BR-5). Writing
   the database back is atomic, and `:memory:` is never written to disk (BR-6).
 - The simple-hash fallback had a drifted copy, so query and stored vectors disagreed (BR-13).
 - Health checks leaked their timeout timers (FR-5).
+- Writing the database back through a symlink, or over a file with restricted permissions,
+  keeps the link and the mode (BR-6).
 - `parseTags` turned object tags into `"[object Object]"`.
 - `pnpm test` is self-contained and no longer races on a shared temp database (FR-7).
 

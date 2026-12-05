@@ -9,10 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const transformers = vi.hoisted(() => ({ pipeline: vi.fn() }));
 vi.mock('@xenova/transformers', () => ({ pipeline: transformers.pipeline }));
 
-import {
-  OllamaEmbeddingStrategy,
-  TransformersEmbeddingStrategy,
-} from '../../src/strategies/embedding-strategy.js';
+import { OllamaEmbeddingStrategy } from '../../src/strategies/embedding-strategy.js';
 import { logger } from '../../src/services/logger.js';
 
 const OK_VECTOR = Array.from({ length: 384 }, (_, i) => i / 384);
@@ -121,15 +118,63 @@ describe('OllamaEmbeddingStrategy (BR-7, BR-8)', () => {
 });
 
 describe('TransformersEmbeddingStrategy model load (BR-10)', () => {
+  // The load state is per process, so each test gets a fresh module (and the logger
+  // instance that fresh module uses).
+  let TransformersEmbeddingStrategy: typeof import('../../src/strategies/embedding-strategy.js').TransformersEmbeddingStrategy;
   let warn: ReturnType<typeof vi.spyOn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules();
     transformers.pipeline.mockReset();
-    warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    ({ TransformersEmbeddingStrategy } =
+      await import('../../src/strategies/embedding-strategy.js'));
+    const fresh = await import('../../src/services/logger.js');
+    warn = vi.spyOn(fresh.logger, 'warn').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('shares the attempt budget across instances (the factory makes new ones)', async () => {
+    transformers.pipeline.mockRejectedValue(new Error('hub unreachable'));
+
+    for (let i = 0; i < 5; i++) {
+      await expect(new TransformersEmbeddingStrategy().isAvailable()).resolves.toBe(false);
+    }
+    expect(transformers.pipeline).toHaveBeenCalledTimes(
+      TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS
+    );
+  });
+
+  it('a later instance reuses the model an earlier one loaded', async () => {
+    transformers.pipeline.mockResolvedValue(vi.fn());
+
+    await expect(new TransformersEmbeddingStrategy().isAvailable()).resolves.toBe(true);
+    await expect(new TransformersEmbeddingStrategy().isAvailable()).resolves.toBe(true);
+    expect(transformers.pipeline).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a timeout, waits on the abandoned load instead of starting a second download', async () => {
+    vi.useFakeTimers();
+    let resolveLoad: (v: unknown) => void = () => undefined;
+    transformers.pipeline.mockReturnValueOnce(new Promise(r => (resolveLoad = r)));
+    const strategy = new TransformersEmbeddingStrategy();
+
+    const first = strategy.isAvailable();
+    await vi.advanceTimersByTimeAsync(TransformersEmbeddingStrategy.INIT_TIMEOUT_MS);
+    await expect(first).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith(
+      'embedding-strategy',
+      expect.stringContaining('Transformers.js model load failed'),
+      expect.objectContaining({ error: expect.stringContaining('timed out') as unknown })
+    );
+
+    const second = strategy.isAvailable();
+    resolveLoad(vi.fn());
+    await expect(second).resolves.toBe(true);
+    expect(transformers.pipeline).toHaveBeenCalledTimes(1);
   });
 
   it('logs the load failure cause and retries the load on a later call', async () => {

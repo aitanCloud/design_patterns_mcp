@@ -104,7 +104,8 @@ export class PatternMatcher {
     this.config = config;
     this.patternAnalyzer = new PatternAnalyzer();
     this.cache = cache ?? new CacheService();
-    this.dynamicAlphaTuner = new DynamicAlphaTuner();
+    // PatternMatcher's master threshold: two specific words (SPEC BR-14).
+    this.dynamicAlphaTuner = new DynamicAlphaTuner(0.2);
     this.recommendationBuilder = new RecommendationBuilder(db);
 
     // Embedding adapter will be initialized lazily in generateQueryEmbedding

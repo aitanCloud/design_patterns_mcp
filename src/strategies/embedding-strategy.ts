@@ -84,6 +84,28 @@ export class SimpleHashEmbeddingStrategy implements EmbeddingStrategy {
 
 }
 
+type FeatureExtractor = {
+  (texts: string[], options?: Record<string, unknown>): Promise<{ data: number[] | Float32Array }>;
+  (text: string, options?: Record<string, unknown>): Promise<{ data: number[] | Float32Array }>;
+};
+
+/**
+ * Transformers.js model load state, shared by every TransformersEmbeddingStrategy in the
+ * process (SPEC BR-10). The embedding factory creates new strategy instances freely, so a
+ * per-instance budget would not bound anything, and each instance would load its own copy.
+ */
+const modelLoad: {
+  extractor: FeatureExtractor | null;
+  attempts: number;
+  /** The current initialize() attempt, shared by concurrent callers. */
+  inFlight: Promise<void> | null;
+  /**
+   * The underlying pipeline() download, which a timeout cannot cancel. While it is still
+   * running, a retry waits on it again instead of starting a second download.
+   */
+  download: Promise<FeatureExtractor> | null;
+} = { extractor: null, attempts: 0, inFlight: null, download: null };
+
 /**
  * Transformers.js Embedding Strategy (primary)
  */
@@ -91,17 +113,6 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
   readonly name = 'transformers-js';
   readonly dimensions = 384;
   readonly model = 'all-MiniLM-L6-v2';
-
-  private pipeline: {
-    (
-      texts: string[],
-      options?: Record<string, unknown>
-    ): Promise<{ data: number[] | Float32Array }>;
-    (text: string, options?: Record<string, unknown>): Promise<{ data: number[] | Float32Array }>;
-  } | null = null;
-  private isInitialized = false;
-  private initAttempts = 0;
-  private initInFlight: Promise<void> | null = null;
 
   /** Model loads attempted per process before giving up (SPEC BR-10). */
   static readonly MAX_INIT_ATTEMPTS = 3;
@@ -111,12 +122,13 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
   async generateEmbedding(text: string): Promise<EmbeddingVector> {
     await this.initialize();
 
-    if (!this.pipeline) {
+    const extractor = modelLoad.extractor;
+    if (!extractor) {
       throw new Error('Transformers.js pipeline not available');
     }
 
     try {
-      const response = await this.pipeline([text], {
+      const response = await extractor([text], {
         pooling: 'mean',
         normalize: true,
       });
@@ -152,12 +164,13 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
   async batchGenerateEmbeddings(texts: string[]): Promise<EmbeddingVector[]> {
     await this.initialize();
 
-    if (!this.pipeline) {
+    const extractor = modelLoad.extractor;
+    if (!extractor) {
       throw new Error('Transformers.js pipeline not available');
     }
 
     try {
-      const response = await this.pipeline(texts, {
+      const response = await extractor(texts, {
         pooling: 'mean',
         normalize: true,
       });
@@ -194,35 +207,34 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
   async isAvailable(): Promise<boolean> {
     try {
       await this.initialize();
-      return this.pipeline !== null;
+      return modelLoad.extractor !== null;
     } catch {
       return false;
     }
   }
 
   /**
-   * Load the model once. A failure is logged with its cause and leaves the strategy
-   * unavailable (the factory falls back); a later call may retry, at most
-   * MAX_INIT_ATTEMPTS times per process. Concurrent callers share one load.
+   * Load the model once per process. A failure is logged with its cause and leaves the
+   * strategy unavailable (the factory falls back); a later call may retry, at most
+   * MAX_INIT_ATTEMPTS times per process across all instances. Concurrent callers share
+   * one attempt, and a timed-out download is awaited again rather than duplicated.
    */
   private async initialize(): Promise<void> {
-    if (this.isInitialized) return;
-    if (this.initInFlight) return this.initInFlight;
-    if (this.initAttempts >= TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS) return;
+    if (modelLoad.extractor) return;
+    if (modelLoad.inFlight) return modelLoad.inFlight;
+    if (modelLoad.attempts >= TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS) return;
 
-    this.initInFlight = this.loadPipeline().finally(() => {
-      this.initInFlight = null;
+    modelLoad.inFlight = this.loadPipeline().finally(() => {
+      modelLoad.inFlight = null;
     });
-    return this.initInFlight;
+    return modelLoad.inFlight;
   }
 
   private async loadPipeline(): Promise<void> {
-    this.initAttempts++;
-    const attempt = this.initAttempts;
+    modelLoad.attempts++;
+    const attempt = modelLoad.attempts;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Dynamic import: @xenova/transformers (and its native sharp binding) may be missing.
-      const transformersModule = await import('@xenova/transformers');
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(
           () =>
@@ -234,13 +246,8 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
           TransformersEmbeddingStrategy.INIT_TIMEOUT_MS
         );
       });
-      this.pipeline = await Promise.race([
-        transformersModule.pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2'),
-        timeout,
-      ]);
-      this.isInitialized = true;
+      modelLoad.extractor = await Promise.race([this.startOrJoinDownload(), timeout]);
     } catch (error) {
-      this.pipeline = null;
       const exhausted = attempt >= TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS;
       logger.warn('embedding-strategy', 'Transformers.js model load failed; using fallback strategy', {
         error: error instanceof Error ? error.message : String(error),
@@ -251,6 +258,31 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private startOrJoinDownload(): Promise<FeatureExtractor> {
+    // Dynamic import: @xenova/transformers (and its native sharp binding) may be missing.
+    modelLoad.download ??= import('@xenova/transformers')
+      .then(
+        transformersModule =>
+          transformersModule.pipeline(
+            'feature-extraction',
+            'Xenova/all-MiniLM-L6-v2'
+          ) as unknown as Promise<FeatureExtractor>
+      )
+      .then(
+        extractor => {
+          // A download that finishes after its attempt timed out still serves later calls.
+          modelLoad.extractor = extractor;
+          modelLoad.download = null;
+          return extractor;
+        },
+        (error: unknown) => {
+          modelLoad.download = null;
+          throw error;
+        }
+      );
+    return modelLoad.download;
   }
 }
 

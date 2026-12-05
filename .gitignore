@@ -218,6 +218,9 @@ worktrees/
 # Accidental git metadata copied into runtime data directory
 data/.git/
 
+# Per-test-file temp databases (tests/setup.ts, SPEC FR-7); a killed worker can leave one
+tests/temp/
+
 # SQLite temp files created by sql.js test fixtures (root-level)
 /:memory:*
 

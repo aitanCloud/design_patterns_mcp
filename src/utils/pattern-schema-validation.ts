@@ -1,12 +1,13 @@
-
+/**
+ * Pattern Schema Validation
+ * Validates pattern JSON files against defined schema
+ */
 
 /** A field value for a validation message: strings as-is, anything else as JSON. */
 function describeValue(value: unknown): string {
   return typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
-}/**
- * Pattern Schema Validation
- * Validates pattern JSON files against defined schema
- */
+}
+
 const RELATIONSHIP_TYPES = [
   'uses',
   'extends',

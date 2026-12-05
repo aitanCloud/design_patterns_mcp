@@ -3,7 +3,10 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { HybridSearchCombiner, DynamicAlphaTuner } from '../../src/handlers/hybrid-search-combiner.js';
+import {
+  HybridSearchCombiner,
+  DynamicAlphaTuner,
+} from '../../src/handlers/hybrid-search-combiner.js';
 import type { MatchResult, DynamicAlphaResult } from '../../src/types/search-types.js';
 
 describe('DynamicAlphaTuner', () => {
@@ -299,6 +302,32 @@ describe('one DynamicAlphaTuner (D4)', () => {
     const tuner = (matcher as unknown as { dynamicAlphaTuner: unknown }).dynamicAlphaTuner;
     expect(tuner).toBeInstanceOf(DynamicAlphaTuner);
   });
+
+  // SPEC BR-14: merging the tuner must not change either caller's ranking. On master a
+  // 1-2 word query was "specific" for PatternMatcher only above 0.2 specificity (two
+  // specific words), and for the hybrid handler from 0.1 (one word).
+  it('keeps each caller’s master threshold for short "specific" queries', async () => {
+    const { PatternMatcher } = await import('../../src/services/pattern-matcher.js');
+    const matcher = new PatternMatcher({} as never, {} as never, {
+      maxResults: 5,
+      minConfidence: 0,
+      useSemanticSearch: true,
+      useKeywordSearch: true,
+      useHybridSearch: true,
+      semanticWeight: 0.5,
+      keywordWeight: 0.5,
+    });
+    const matcherTuner = (matcher as unknown as { dynamicAlphaTuner: DynamicAlphaTuner })
+      .dynamicAlphaTuner;
+    const handlerTuner = new DynamicAlphaTuner();
+
+    // One specific word ("use" matches inside "user"): specificity 0.12.
+    expect(matcherTuner.calculateAlpha('user authentication').queryType).toBe('balanced');
+    expect(handlerTuner.calculateAlpha('user authentication').queryType).toBe('specific');
+    // Two specific words: specificity 0.24, "specific" for both.
+    expect(matcherTuner.calculateAlpha('implement code').queryType).toBe('specific');
+    expect(handlerTuner.calculateAlpha('implement code').queryType).toBe('specific');
+  });
 });
 
 describe('one RecommendationBuilder (D4)', () => {
@@ -334,9 +363,14 @@ describe('one RecommendationBuilder (D4)', () => {
         keywordWeight: 0.5,
       });
       const viaMatcher = (
-        matcher as unknown as { buildRecommendations(m: unknown[], r: unknown): Array<{ id: string }> }
+        matcher as unknown as {
+          buildRecommendations(m: unknown[], r: unknown): Array<{ id: string }>;
+        }
       ).buildRecommendations([match], request);
-      const viaBuilder = new RecommendationBuilder(db).buildRecommendations([match] as never, request);
+      const viaBuilder = new RecommendationBuilder(db).buildRecommendations(
+        [match] as never,
+        request
+      );
 
       const strip = (recs: Array<{ id: string }>) => recs.map(({ id: _id, ...rest }) => rest);
       expect(viaMatcher).toHaveLength(1);
