@@ -1,6 +1,6 @@
 // Test setup file
 import { beforeAll, afterAll, beforeEach } from 'vitest';
-import { mkdirSync, rmSync, existsSync, copyFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, existsSync, copyFileSync } from 'fs';
 import { join } from 'path';
 
 interface TestCache {
@@ -18,16 +18,18 @@ declare global {
   var testDatabaseManager: TestDatabaseManager | undefined;
 }
 
-const TEST_DATA_DIR = join(__dirname, 'temp');
+const TEST_TEMP_ROOT = join(__dirname, 'temp');
 const MAIN_DB_PATH = join(__dirname, '..', 'data', 'design-patterns.db');
+
+// SPEC FR-7: this setup file runs once per test file, in parallel workers. Each run
+// gets its own directory and database copy and removes only that directory, so one
+// file's teardown can never truncate or delete the database another file is loading.
+mkdirSync(TEST_TEMP_ROOT, { recursive: true });
+const TEST_DATA_DIR = mkdtempSync(join(TEST_TEMP_ROOT, 'run-'));
 const TEST_DB_PATH = join(TEST_DATA_DIR, 'test-patterns.db');
 
-// Create test database directory and copy main database for tests
 beforeAll(() => {
-  // Create temp directory
-  mkdirSync(TEST_DATA_DIR, { recursive: true });
-
-  // Copy main database to test location if it exists
+  // Copy main database to this file's private location if it exists
   if (existsSync(MAIN_DB_PATH)) {
     copyFileSync(MAIN_DB_PATH, TEST_DB_PATH);
   }

@@ -4,7 +4,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
+    globalSetup: ['./tests/global-setup.ts'],
     setupFiles: ['./tests/setup.ts'],
+    // --expose-gc lets memory tests measure retained heap, not uncollected garbage.
+    execArgv: ['--expose-gc'],
     include: ['tests/**/*.{test,spec}.ts'],
     exclude: ['node_modules', 'dist'],
     testTimeout: 30000,
