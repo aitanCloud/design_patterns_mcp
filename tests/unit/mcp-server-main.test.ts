@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
+ 
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import { createDesignPatternsServer } from '../../src/mcp-server.js';
 

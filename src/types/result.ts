@@ -99,7 +99,12 @@ export function unwrap<T, E>(result: Result<T, E>): T {
   if (isOk(result)) {
     return result.value;
   }
-  throw result.error;
+  if (result.error instanceof Error) {
+    throw result.error;
+  }
+  const detail =
+    typeof result.error === 'string' ? result.error : JSON.stringify(result.error) ?? String(result.error);
+  throw new Error(`unwrap() on a failed Result: ${detail}`, { cause: result.error });
 }
 
 /**

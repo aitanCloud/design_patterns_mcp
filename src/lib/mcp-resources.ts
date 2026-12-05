@@ -199,22 +199,6 @@ export class DatabaseManagerAdapter implements DatabaseManager {
     });
   }
 
-  private getTypicalUseCases(category: string): string {
-    const useCases: Record<string, string> = {
-      Creational: 'Object instantiation, resource management',
-      Structural: 'Class relationships, interface adaptation',
-      Behavioral: 'Communication, responsibility assignment',
-      Architectural: 'System organization, component interaction',
-      'Cloud-Native': 'Scalability, resilience, distributed systems',
-      Microservices: 'Service decomposition, communication patterns',
-      'AI/ML': 'Model training, inference, data processing',
-      Functional: 'Data transformation, immutability, composition',
-      Reactive: 'Asynchronous processing, event handling',
-      'Anti-Pattern': 'Common mistakes to avoid',
-    };
-
-    return useCases[category] || 'General software design';
-  }
 }
 
 export interface MCPResourcesConfig {
@@ -320,7 +304,8 @@ export class MCPResourcesHandler {
       };
     } catch (error) {
       throw new Error(
-        `Failed to retrieve patterns: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to retrieve patterns: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -376,7 +361,8 @@ export class MCPResourcesHandler {
       };
     } catch (error) {
       throw new Error(
-        `Failed to retrieve pattern ${patternId}: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to retrieve pattern ${patternId}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -410,7 +396,8 @@ export class MCPResourcesHandler {
       };
     } catch (error) {
       throw new Error(
-        `Failed to retrieve categories: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to retrieve categories: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -481,7 +468,8 @@ export class MCPResourcesHandler {
       };
     } catch (error) {
       throw new Error(
-        `Failed to retrieve languages: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to retrieve languages: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -537,7 +525,8 @@ export class MCPResourcesHandler {
       };
     } catch (error) {
       throw new Error(
-        `Failed to retrieve server info: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to retrieve server info: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -564,7 +553,8 @@ export class MCPResourcesHandler {
       };
     } catch (error) {
       throw new Error(
-        `Failed to list resources: ${error instanceof Error ? error.message : String(error)}`
+        `Failed to list resources: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }

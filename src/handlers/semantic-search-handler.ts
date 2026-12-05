@@ -111,17 +111,15 @@ export class SemanticSearchHandler implements SearchHandler {
     }
 
     // Ensure adapter is initialized
-    if (!this.embeddingAdapter) {
-      this.embeddingAdapter = new EmbeddingServiceAdapter({
-        cacheEnabled: true,
-        cacheTTL: 3600000,
-        batchSize: 10,
-        retryAttempts: 3,
-        retryDelay: 1000,
-        preferredStrategy: 'transformers',
-        fallbackToSimple: true,
-      });
-    }
+    this.embeddingAdapter ??= new EmbeddingServiceAdapter({
+      cacheEnabled: true,
+      cacheTTL: 3600000,
+      batchSize: 10,
+      retryAttempts: 3,
+      retryDelay: 1000,
+      preferredStrategy: 'transformers',
+      fallbackToSimple: true,
+    });
 
     // Initialize if needed
     if (!(await this.embeddingAdapter.isReady())) {

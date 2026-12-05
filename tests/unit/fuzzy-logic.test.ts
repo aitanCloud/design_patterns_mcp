@@ -1,7 +1,7 @@
 /**
  * Unit Tests for Fuzzy Logic Components
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
+ 
 
 import { describe, it, expect } from 'vitest';
 import { PatternMembershipFunctions } from '../../src/services/fuzzy-membership.js';

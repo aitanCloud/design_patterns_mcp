@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
+ 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseManager, initializeDatabaseManager } from '../../src/services/database-manager';
 import { parseTags } from '../../src/utils/parse-tags';

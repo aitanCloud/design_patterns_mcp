@@ -1,4 +1,9 @@
-/**
+
+
+/** A field value for a validation message: strings as-is, anything else as JSON. */
+function describeValue(value: unknown): string {
+  return typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value));
+}/**
  * Pattern Schema Validation
  * Validates pattern JSON files against defined schema
  */
@@ -115,7 +120,7 @@ export function validatePattern(data: unknown): ValidationResult {
       warnings.push({
         field: 'complexity',
         message: `Complexity should be one of: ${validComplexities.join(', ')}`,
-        suggestion: `Use "${String(pattern.complexity)}" or update to a valid complexity`,
+        suggestion: `Use "${describeValue(pattern.complexity)}" or update to a valid complexity`,
       });
     }
   }
@@ -194,7 +199,7 @@ export function validateRelationship(data: unknown, fieldPrefix: string): Valida
   } else if (!RELATIONSHIP_TYPES.includes(rel.type as string)) {
     warnings.push({
       field: `${fieldPrefix}.type`,
-      message: `Unknown relationship type: ${String(rel.type)}`,
+      message: `Unknown relationship type: ${describeValue(rel.type)}`,
       suggestion: `Valid types: ${RELATIONSHIP_TYPES.join(', ')}`,
     });
   }
@@ -219,7 +224,7 @@ export function validatePatternFile(filePath: string, content: string): Validati
   } catch {
     return {
       valid: false,
-      errors: [{ field: 'root', message: 'Invalid JSON syntax' }],
+      errors: [{ field: 'root', message: `Invalid JSON syntax in ${filePath}` }],
       warnings: [],
     };
   }

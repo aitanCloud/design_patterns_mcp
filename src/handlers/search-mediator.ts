@@ -504,22 +504,6 @@ export class SearchMediator {
   }
 
   /**
-   * Calculate keyword match strength
-   */
-  private calculateKeywordStrength(supportingReasons: string[]): number {
-    if (!supportingReasons || supportingReasons.length === 0) return 0.3;
-
-    const keywordReasons = supportingReasons.filter(
-      (reason) =>
-        reason.toLowerCase().includes('contains') ||
-        reason.toLowerCase().includes('matches') ||
-        reason.toLowerCase().includes('keyword')
-    );
-
-    return Math.min(1, keywordReasons.length * 0.2 + 0.3);
-  }
-
-  /**
    * Decompose the blended hybrid confidence into its semantic and keyword
    * components for the fuzzy engine. When the underlying MatchResult exposes
    * raw semanticScore/keywordScore, use those directly. Otherwise fall back

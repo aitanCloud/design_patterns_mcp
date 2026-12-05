@@ -1,4 +1,14 @@
 /**
+ * String form of one parsed JSON value: strings as-is, objects and arrays as JSON
+ * (never "[object Object]"), other scalars via String().
+ */
+function stringifyItem(item: unknown): string {
+  if (typeof item === 'string') return item;
+  if (typeof item === 'object' && item !== null) return JSON.stringify(item);
+  return String(item);
+}
+
+/**
  * Safely parse array properties from database storage
  * Handles various formats: JSON string, comma-separated string, or array
  */
@@ -63,7 +73,7 @@ export function parseArrayProperty(
         if (parsed.every((item): item is string => typeof item === 'string')) {
           return parsed;
         }
-        return parsed.map(item => String(item));
+        return parsed.map(stringifyItem);
       }
 
       if (typeof parsed === 'string') {
@@ -71,7 +81,7 @@ export function parseArrayProperty(
       }
 
       if (parsed !== null && parsed !== undefined) {
-        return [String(parsed)];
+        return [stringifyItem(parsed)];
       }
 
       return [];

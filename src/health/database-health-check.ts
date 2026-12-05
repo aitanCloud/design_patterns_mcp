@@ -140,7 +140,7 @@ export class DatabaseHealthCheck implements HealthCheck {
         if (result === null || result === undefined) {
           // This is acceptable for empty databases
         }
-      } catch (error) {
+      } catch {
         results.push(100);
         totalQueries++;
       }

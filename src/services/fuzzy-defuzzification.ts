@@ -133,10 +133,7 @@ export class FuzzyDefuzzificationEngine {
     const explanations: string[] = [];
 
     for (const [variable, value] of Object.entries(crispValues)) {
-      let level = 'unknown';
-      if (value < 0.3) level = 'low';
-      else if (value < 0.7) level = 'medium';
-      else level = 'high';
+      const level = value < 0.3 ? 'low' : value < 0.7 ? 'medium' : 'high';
 
       explanations.push(`${variable}: ${level} (${(value * 100).toFixed(1)}%)`);
     }

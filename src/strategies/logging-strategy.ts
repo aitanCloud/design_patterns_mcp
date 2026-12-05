@@ -16,6 +16,13 @@ export enum LogLevel {
 
 export type LogData = string | number | boolean | null | { [key: string]: LogData } | LogData[];
 
+/** LogData as a record for merging: objects as-is, other values under `data`, nothing as {}. */
+export function toLogRecord(data: LogData | undefined): { [key: string]: LogData } {
+  if (data === undefined) return {};
+  if (data !== null && typeof data === 'object' && !Array.isArray(data)) return data;
+  return { data };
+}
+
 export interface LogEntry {
   timestamp: string;
   level: LogLevel;
@@ -347,7 +354,7 @@ export class Logger {
 
   timing(operation: string, duration: number, data?: LogData, correlationId?: string): void {
     this.log(LogLevel.INFO, `Operation completed: ${operation}`, {
-      ...(data as Record<string, LogData> || {}),
+      ...toLogRecord(data),
       operation,
       duration,
       durationUnit: 'ms'

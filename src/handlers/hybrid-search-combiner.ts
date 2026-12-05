@@ -116,10 +116,10 @@ export class DynamicAlphaTuner {
   private computeAlphaFromAnalysis(
     analysis: QueryAnalysis
   ): Omit<DynamicAlphaResult, 'analysis'> {
-    let semanticAlpha = 0.5;
-    let keywordAlpha = 0.5;
-    let queryType: 'exploratory' | 'specific' | 'balanced' = 'balanced';
-    let confidence = 0.5;
+    let semanticAlpha: number;
+    let keywordAlpha: number;
+    let queryType: 'exploratory' | 'specific' | 'balanced';
+    let confidence: number;
 
     if (analysis.wordCount <= 2 && analysis.specificityScore >= 0.1) {
       semanticAlpha = 0.3;

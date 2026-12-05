@@ -12,9 +12,9 @@ interface TestDatabaseManager {
 }
 
 declare global {
-  // eslint-disable-next-line no-var
+   
   var testCache: TestCache | undefined;
-  // eslint-disable-next-line no-var
+   
   var testDatabaseManager: TestDatabaseManager | undefined;
 }
 

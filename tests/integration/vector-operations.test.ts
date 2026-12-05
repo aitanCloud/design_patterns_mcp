@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+ 
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { DatabaseManager } from '../../src/services/database-manager';
 import { VectorOperationsService } from '../../src/services/vector-operations';
@@ -218,7 +218,7 @@ describe('Vector Operations with sqlite-vec', () => {
     `);
 
     // Test validation of embedding dimensions
-    let dimensionsSupported = false;
+    let dimensionsSupported: boolean;
 
     try {
       // This should fail with wrong dimensions

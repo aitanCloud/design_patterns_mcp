@@ -56,7 +56,7 @@ describe('Health Events', () => {
 
       const calls = handler.mock.calls;
       expect(calls.length).toBeGreaterThan(0);
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+       
       const event = calls[0][0] as HealthCheckStartedEvent;
       expect(event.checkName).toBe('test-check');
       expect(event.timestamp).toBeInstanceOf(Date);

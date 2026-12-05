@@ -127,7 +127,8 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
       };
     } catch (error) {
       throw new Error(
-        `Embedding generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+        `Embedding generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        { cause: error }
       );
     }
   }
@@ -168,7 +169,8 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
       return embeddings;
     } catch (error) {
       throw new Error(
-        `Batch embedding generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+        `Batch embedding generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        { cause: error }
       );
     }
   }
@@ -200,7 +202,9 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
 
       this.isInitialized = true;
     } catch (error) {
-      console.warn('Transformers.js not available, will use fallback strategy');
+      console.warn(
+        `Transformers.js not available, will use fallback strategy: ${error instanceof Error ? error.message : String(error)}`
+      );
       this.isInitialized = true; // Prevent retries
       this.pipeline = null;
     }
@@ -248,7 +252,8 @@ export class OllamaEmbeddingStrategy implements EmbeddingStrategy {
       };
     } catch (error) {
       throw new Error(
-        `Ollama embedding generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+        `Ollama embedding generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        { cause: error }
       );
     }
   }

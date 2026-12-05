@@ -5,7 +5,6 @@
  */
 
 import { Pattern } from '../models/pattern';
-import { PatternAnalyzer } from './pattern-analyzer';
 
 export interface CompositionRule {
   id: string;
@@ -66,14 +65,10 @@ export interface AntiPatternDetection {
 }
 
 export class PatternCompositionEngine {
-  private readonly patternAnalyzer: PatternAnalyzer;
   private readonly compositionRules: CompositionRule[];
-  private readonly compatibilityMatrix: Map<string, Map<string, number>>;
 
   constructor() {
-    this.patternAnalyzer = new PatternAnalyzer();
     this.compositionRules = this.initializeCompositionRules();
-    this.compatibilityMatrix = this.initializeCompatibilityMatrix();
   }
 
   /**
@@ -595,43 +590,4 @@ export class PatternCompositionEngine {
     ];
   }
 
-  private initializeCompatibilityMatrix(): Map<string, Map<string, number>> {
-    const matrix = new Map<string, Map<string, number>>();
-
-    // Initialize compatibility scores between patterns
-    const compatibilityScores: Record<string, Record<string, number>> = {
-      'Factory Method': {
-        'Abstract Factory': 0.9,
-        'Builder': 0.7,
-        'Prototype': 0.8,
-        'Singleton': 0.6,
-      },
-      'Abstract Factory': {
-        'Factory Method': 0.9,
-        'Builder': 0.8,
-        'Prototype': 0.7,
-      },
-      'Observer': {
-        'Mediator': 0.85,
-        'Command': 0.9,
-        'Strategy': 0.7,
-      },
-      'Adapter': {
-        'Decorator': 0.8,
-        'Facade': 0.85,
-        'Proxy': 0.7,
-      },
-    };
-
-    // Convert to Map structure
-    for (const [pattern1, scores] of Object.entries(compatibilityScores)) {
-      const patternMap = new Map<string, number>();
-      for (const [pattern2, score] of Object.entries(scores)) {
-        patternMap.set(pattern2, score);
-      }
-      matrix.set(pattern1, patternMap);
-    }
-
-    return matrix;
-  }
 }

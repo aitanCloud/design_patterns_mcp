@@ -141,22 +141,6 @@ export class PatternAnalyzer {
     },
   };
 
-  // Anti-patterns to detect
-  private readonly antiPatternIndicators = {
-    'God Object': {
-      indicators: ['too many methods', 'too many properties', 'high complexity'],
-      threshold: { methods: 20, properties: 30 },
-    },
-    'Spaghetti Code': {
-      indicators: ['deeply nested', 'goto', 'no structure'],
-      threshold: { nestingLevel: 5 },
-    },
-    'Copy-Paste Programming': {
-      indicators: ['duplicate code', 'similar blocks'],
-      threshold: { duplicateLines: 10 },
-    },
-  };
-
   /**
    * Analyze code to detect patterns
    */
@@ -230,7 +214,7 @@ export class PatternAnalyzer {
    */
   private suggestPatterns(
     code: string,
-    language: string,
+    _language: string,
     identifiedPatterns: DetectedPattern[]
   ): Array<{ pattern: string; reason: string; confidence: number }> {
     const suggestions = [];
@@ -301,7 +285,7 @@ export class PatternAnalyzer {
    */
   private generateImprovements(
     code: string,
-    language: string,
+    _language: string,
     identifiedPatterns: DetectedPattern[]
   ): string[] {
     const improvements: string[] = [];

@@ -92,7 +92,7 @@ export class StatementPool {
         pooled.useCount++;
         this.updateMetrics(true);
         return pooled.statement;
-      } catch (error) {
+      } catch {
         // Statement corrupted - remove and recreate
         this.pool.delete(sql);
         // Fall through to create new one
@@ -143,7 +143,7 @@ export class StatementPool {
       }
 
       // Factory failed - propagate error but don't corrupt pool
-      throw new Error(`Failed to create prepared statement: ${errorMessage}`);
+      throw new Error(`Failed to create prepared statement: ${errorMessage}`, { cause: error });
     }
   }
 

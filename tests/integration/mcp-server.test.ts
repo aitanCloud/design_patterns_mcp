@@ -2,7 +2,7 @@
  * Integration Tests for MCP Server
  * Tests the full MCP server with real database and services
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
+ 
 
 import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import { createDesignPatternsServer, createDesignPatternsServerWithDI, type MCPServerConfig } from '../../src/mcp-server.js';
@@ -29,7 +29,7 @@ describe('MCP Server Integration Tests', () => {
       enableLLM: false,
       maxConcurrentRequests: 10,
     };
-    server = createDesignPatternsServer(config) as MCPServerInstance;
+    server = createDesignPatternsServer(config);
     expect(server).toBeDefined();
     expect(server).toBeInstanceOf(Object);
   });

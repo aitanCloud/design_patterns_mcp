@@ -2,7 +2,7 @@
  * Performance Tests for Design Patterns MCP Server
  * Tests response times, memory usage, and throughput requirements
  */
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
+ 
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseManager } from '../../src/services/database-manager';
@@ -93,17 +93,16 @@ describe('Performance Tests', () => {
       }
     });
 
-    it('should handle concurrent database queries efficiently', async () => {
+    it('should handle repeated back-to-back database queries efficiently', () => {
+      // DatabaseManager.query is synchronous (sql.js), so these run back to back.
       const concurrentQueries = 5;
       const sql = 'SELECT name FROM patterns LIMIT 5';
 
       const startTime = performance.now();
 
-      const promises = Array(concurrentQueries)
+      const results = Array(concurrentQueries)
         .fill(null)
         .map(() => databaseManager.query<{ name: string }>(sql));
-
-      const results = await Promise.all(promises);
       const endTime = performance.now();
       const totalTime = endTime - startTime;
       const avgTime = totalTime / concurrentQueries;
@@ -162,6 +161,10 @@ describe('Performance Tests', () => {
       cacheService.get(testKey);
       const getEnd = performance.now();
       const getTime = getEnd - getStart;
+
+      // A single in-process cache set/get should take well under a query's budget.
+      expect(setTime).toBeLessThan(PERFORMANCE_THRESHOLDS.MAX_DB_QUERY_TIME_MS);
+      expect(getTime).toBeLessThan(PERFORMANCE_THRESHOLDS.MAX_DB_QUERY_TIME_MS);
     });
 
     it('should handle cache hits and misses efficiently', () => {

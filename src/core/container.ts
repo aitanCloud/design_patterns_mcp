@@ -161,9 +161,7 @@ export class SimpleContainer {
     }
 
     if (definition.singleton) {
-      if (!definition.instance) {
-        definition.instance = definition.factory();
-      }
+      definition.instance ??= definition.factory();
       return definition.instance as T;
     }
 

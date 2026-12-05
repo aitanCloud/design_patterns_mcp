@@ -141,7 +141,7 @@ describe('Database Operations', () => {
     `);
 
     // Test transaction with multiple operations
-    let transactionSuccessful = false;
+    let transactionSuccessful: boolean;
 
     try {
       dbManager.transaction(() => {
@@ -158,7 +158,7 @@ describe('Database Operations', () => {
       });
 
       transactionSuccessful = true;
-    } catch (error) {
+    } catch {
       transactionSuccessful = false;
     }
 

@@ -557,7 +557,7 @@ export class TelemetryService extends EventEmitter {
        * Semantic correctness evaluator
        */
       semanticCorrectness: (
-        query: string,
+        _query: string,
         results: Array<{ patternId: string; score: number }>
       ): number => {
         // Check if top results are semantically related to query

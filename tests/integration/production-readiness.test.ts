@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, no-empty */
+/* eslint-disable @typescript-eslint/no-unused-vars, no-empty */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseManager } from '../../src/services/database-manager';
 import { PatternMatcher } from '../../src/services/pattern-matcher';
@@ -237,7 +237,7 @@ describe('Production Readiness Tests', () => {
   });
 
   it('should validate database schema requirements', () => {
-    /* eslint-disable @typescript-eslint/no-explicit-any */
+     
     // Check that all required tables exist
     const tables = dbManager.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
     const tableNames = tables.map((t) => t.name);
@@ -255,7 +255,7 @@ describe('Production Readiness Tests', () => {
     for (const column of requiredColumns) {
       expect(columnNames).toContain(column);
     }
-    /* eslint-enable @typescript-eslint/no-explicit-any */
+     
 
   });
 

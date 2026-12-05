@@ -39,4 +39,9 @@ describe('coerceToStringArray', () => {
   it('passes through real arrays while stringifying elements', () => {
     expect(coerceToStringArray(['x', 2], 'tags')).toEqual(['x', '2']);
   });
+
+  it('keeps the content of JSON objects instead of "[object Object]"', () => {
+    expect(parseArrayProperty('{"level":"high"}', 'tags')).toEqual(['{"level":"high"}']);
+    expect(parseArrayProperty('[{"a":1},"b"]', 'tags')).toEqual(['{"a":1}', 'b']);
+  });
 });

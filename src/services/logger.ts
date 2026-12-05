@@ -5,7 +5,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { LoggingStrategy, LogEntry as StrategyLogEntry, LogLevel, LogData } from '../strategies/logging-strategy.js';
+import { LoggingStrategy, LogEntry as StrategyLogEntry, LogLevel, LogData, toLogRecord } from '../strategies/logging-strategy.js';
 
 interface LogEntry {
   timestamp: string;
@@ -83,7 +83,7 @@ export class Logger {
     */
    timing(service: string, operation: string, duration: number, data?: LogData, correlationId?: string): void {
     this.log(LogLevel.INFO, service, `Operation completed: ${operation}`, {
-      ...(data as Record<string, LogData> || {}),
+      ...toLogRecord(data),
       operation,
       duration,
       durationUnit: 'ms'

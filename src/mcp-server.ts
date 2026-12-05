@@ -18,7 +18,6 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { DatabaseManager } from './services/database-manager.js';
 import { VectorOperationsService } from './services/vector-operations.js';
-import { PatternMatcher } from './services/pattern-matcher.js';
 import { SemanticSearchService } from './services/semantic-search.js';
 import { LLMBridgeService } from './services/llm-bridge.js';
 import { MigrationManager } from './services/migrations.js';
@@ -56,7 +55,6 @@ class DesignPatternsMCPServer {
   private server: Server;
   private db: DatabaseManager;
   private vectorOps: VectorOperationsService;
-  private patternMatcher: PatternMatcher;
   private searchMediator: SearchMediator;
   private semanticSearch!: SemanticSearchService;
   private llmBridge: LLMBridgeService | null = null;
@@ -64,7 +62,6 @@ class DesignPatternsMCPServer {
   private patternSeeder: PatternSeeder;
   private config: MCPServerConfig;
   private rateLimiter: MCPRateLimiter;
-  private container?: SimpleContainer;
   private logger: Logger;
   private healthCheckService?: HealthCheckService;
 
@@ -75,7 +72,6 @@ class DesignPatternsMCPServer {
     // Build configuration using Builder Pattern if provided, otherwise use legacy config
     this.config =
       configBuilder instanceof MCPServerConfigBuilder ? configBuilder.build() : configBuilder;
-    this.container = container;
 
     // Use logger from container if available, otherwise use global logger
     this.logger = container ? container.getService<Logger>(TOKENS.LOGGER) : logger;
@@ -89,7 +85,6 @@ class DesignPatternsMCPServer {
       this.db = container.getService<DatabaseManager>(TOKENS.DATABASE_MANAGER);
       this.vectorOps = container.getService<VectorOperationsService>(TOKENS.VECTOR_OPERATIONS);
       this.semanticSearch = container.getService<SemanticSearchService>(TOKENS.SEMANTIC_SEARCH);
-      this.patternMatcher = container.getService<PatternMatcher>(TOKENS.PATTERN_MATCHER);
       this.searchMediator = container.getService<SearchMediator>(TOKENS.SEARCH_MEDIATOR);
       this.migrationManager = container.getService<MigrationManager>(TOKENS.MIGRATION_MANAGER);
       this.patternSeeder = container.getService<PatternSeeder>(TOKENS.PATTERN_SEEDER);
@@ -136,16 +131,6 @@ class DesignPatternsMCPServer {
         useReRanking: true,
       });
 
-      this.patternMatcher = new PatternMatcher(this.db, this.vectorOps, {
-        maxResults: 5,
-        minConfidence: 0.05, // Lower threshold for more results
-        useSemanticSearch: true,
-        useKeywordSearch: true,
-        useHybridSearch: true,
-        semanticWeight: 0.7,
-        keywordWeight: 0.3,
-        useFuzzyRefinement: this.config.enableFuzzyLogic ?? true, // Enable fuzzy refinement by default
-      });
 
       this.searchMediator = new SearchMediator(this.db, this.vectorOps, new CacheService(), {
         maxResults: 5,

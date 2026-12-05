@@ -153,10 +153,9 @@ export class RelationshipIntegrityChecker {
 
       return Promise.resolve(result);
     } catch (error) {
-      logger.error('integrity-checker', 'Integrity check failed', undefined, {
-        details: String(error),
-      });
-      return Promise.reject(error);
+      const failure = error instanceof Error ? error : new Error(String(error));
+      logger.error('integrity-checker', 'Integrity check failed', failure);
+      return Promise.reject(failure);
     }
   }
 

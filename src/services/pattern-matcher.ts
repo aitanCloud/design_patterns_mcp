@@ -185,10 +185,10 @@ class DynamicAlphaTuner {
   }
 
   private computeAlphaFromAnalysis(analysis: QueryAnalysis): Omit<DynamicAlphaResult, 'analysis'> {
-    let semanticAlpha = 0.5;
-    let keywordAlpha = 0.5;
-    let queryType: 'exploratory' | 'specific' | 'balanced' = 'balanced';
-    let confidence = 0.5;
+    let semanticAlpha: number;
+    let keywordAlpha: number;
+    let queryType: 'exploratory' | 'specific' | 'balanced';
+    let confidence: number;
 
     if (analysis.wordCount <= 2 && analysis.specificityScore > 0.2) {
       semanticAlpha = 0.3;
@@ -697,17 +697,15 @@ export class PatternMatcher {
   private async generateQueryEmbedding(query: string): Promise<number[]> {
     try {
       // Ensure adapter is initialized
-      if (!this.embeddingAdapter) {
-        this.embeddingAdapter = new EmbeddingServiceAdapter({
-          cacheEnabled: true,
-          cacheTTL: 3600000, // 1 hour
-          batchSize: 10,
-          retryAttempts: 3,
-          retryDelay: 1000,
-          preferredStrategy: 'transformers',
-          fallbackToSimple: true,
-        });
-      }
+      this.embeddingAdapter ??= new EmbeddingServiceAdapter({
+        cacheEnabled: true,
+        cacheTTL: 3600000, // 1 hour
+        batchSize: 10,
+        retryAttempts: 3,
+        retryDelay: 1000,
+        preferredStrategy: 'transformers',
+        fallbackToSimple: true,
+      });
 
       // Initialize if needed
       if (!(await this.embeddingAdapter.isReady())) {

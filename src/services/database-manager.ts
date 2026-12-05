@@ -65,18 +65,18 @@ export class DatabaseManager {
       }
 
       // Create database connection
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+       
       this.db = this.config.filename === ':memory:'
         ? new this.SQL.Database()
         : new this.SQL.Database(dbData);
 
       // Enable foreign keys
       if (this.db) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+         
         this.db.run('PRAGMA foreign_keys = ON');
 
         // Set cache size for better performance
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+         
         this.db.run('PRAGMA cache_size = 1000');
       }
 
@@ -590,7 +590,10 @@ export async function initializeDatabaseManager(config: DatabaseConfig): Promise
         try {
           await databaseManager.close();
         } catch (closeError) {
-          // Ignore close errors during retry
+          // Not fatal: the connection is discarded and recreated on the next attempt.
+          logger.warn('database-manager', 'Closing a failed connection before retry failed', {
+            error: closeError instanceof Error ? closeError.message : String(closeError),
+          });
         }
         databaseManager = null;
       }

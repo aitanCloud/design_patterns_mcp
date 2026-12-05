@@ -9,7 +9,7 @@ import { HealthCheckService } from '../health/health-check-service.js';
 import { mapHealthOverallToHttp } from './health-status-mapper.js';
 import type { Logger } from '../services/logger.js';
 import type { MCPServerConfig } from '../core/config-builder.js';
-import { createHealthCache, type HealthCache, type HealthCacheOptions } from './health-cache.js';
+import { createHealthCache, type HealthCache } from './health-cache.js';
 
 export interface HttpTransportOptions {
   config: MCPServerConfig;
@@ -32,7 +32,7 @@ export function startHttpServer(options: HttpTransportOptions): Promise<void> {
       : undefined;
   const healthCache: HealthCache =
     options.healthCache ??
-    createHealthCache({ ttlMs: options.healthCacheTtlMs } as HealthCacheOptions);
+    createHealthCache({ ttlMs: options.healthCacheTtlMs });
 
   Bun.serve({
     hostname,

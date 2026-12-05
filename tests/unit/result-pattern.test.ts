@@ -163,6 +163,19 @@ describe('Result Pattern', () => {
       const result = err(error);
       expect(() => unwrap(result)).toThrow(error);
     });
+
+    it('should throw an Error carrying a non-Error failure as its cause', () => {
+      const result = err({ code: 'E_DB', detail: 'locked' });
+      let thrown: unknown;
+      try {
+        unwrap(result);
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toContain('E_DB');
+      expect((thrown as Error).cause).toEqual({ code: 'E_DB', detail: 'locked' });
+    });
   });
 
   describe('unwrapOr', () => {
@@ -210,6 +223,8 @@ describe('Result Pattern', () => {
 
     it('should convert non-Error throws to Error', () => {
       const result = tryCatch(() => {
+        // Deliberately throws a non-Error to test the conversion.
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
         throw 'string error';
       });
       expect(isErr(result)).toBe(true);

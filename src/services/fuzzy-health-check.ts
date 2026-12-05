@@ -21,12 +21,13 @@ export interface HealthReport {
 export class FuzzyHealthCheck {
   private inferenceEngine = new FuzzyInferenceEngine();
 
-  async check() {
-    const checks = await Promise.all([
+  check() {
+    // The sub-checks are synchronous; check() stays Promise-returning for HealthCheckService.
+    const checks = [
       this.checkMembershipFunctionsBound(),
       this.checkInferenceRulesActive(),
       this.checkCalibrationRecord(),
-    ]);
+    ];
 
     const overallStatus = checks.some((c) => c.status === 'unhealthy')
       ? 'unhealthy'
@@ -34,7 +35,7 @@ export class FuzzyHealthCheck {
         ? 'warning'
         : 'healthy';
 
-    return { overallStatus, checks };
+    return Promise.resolve({ overallStatus, checks });
   }
 
   private checkMembershipFunctionsBound(): HealthSubCheck {

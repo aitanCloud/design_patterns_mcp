@@ -159,7 +159,7 @@ class SemanticCompressionEngine {
    */
   compress(
     candidates: BlendedResult[],
-    queryEmbedding: number[],
+    _queryEmbedding: number[],
     similarityFn: (a: number[], b: number[]) => number
   ): CompressedResult[] {
     const selected: CompressedResult[] = [];
@@ -225,7 +225,6 @@ class SemanticCompressionEngine {
 export class HybridSearchEngine {
   private vectorOps: VectorOperationsService;
   private db: DatabaseManager;
-  private cache: CacheService;
   private sparseEncoder: SimpleSparseEncoder;
   private compressionEngine: SemanticCompressionEngine;
   private config: BlendedSearchConfig;
@@ -234,13 +233,12 @@ export class HybridSearchEngine {
   constructor(
     vectorOps: VectorOperationsService,
     db: DatabaseManager,
-    cache: CacheService,
+    _cache: CacheService,
     config?: Partial<BlendedSearchConfig>,
     telemetryService?: TelemetryService
   ) {
     this.vectorOps = vectorOps;
     this.db = db;
-    this.cache = cache;
     this.sparseEncoder = new SimpleSparseEncoder(db);
     this.compressionEngine = new SemanticCompressionEngine({
       targetSize: 10,

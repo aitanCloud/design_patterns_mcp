@@ -15,6 +15,8 @@ describe('UserPreference Model', () => {
   let mockPreferenceManager: Mocked<PreferenceManager>;
 
   beforeEach(() => {
+    // tsc needs the double cast (vi.fn() does not match the generic get<T>); the lint rule misjudges it.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
     mockPreferenceManager = {
       get: vi.fn(),
       set: vi.fn(),

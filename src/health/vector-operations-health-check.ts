@@ -120,7 +120,7 @@ export class VectorOperationsHealthCheck implements HealthCheck {
 
       const duration = Date.now() - startTime;
 
-      if (!retrieved || retrieved.length !== 384) {
+      if (retrieved?.length !== 384) {
         return Promise.resolve({
           success: false,
           duration,

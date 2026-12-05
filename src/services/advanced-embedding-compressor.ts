@@ -60,8 +60,6 @@ export interface AdvancedCompressionResult {
  * Knowledge Distillation Trainer for compression
  */
 class KnowledgeDistillationTrainer {
-  private teacherEmbeddings: Map<string, number[]> = new Map();
-  private studentEmbeddings: Map<string, number[]> = new Map();
 
   /**
    * Train student to mimic teacher embeddings
@@ -301,7 +299,7 @@ class AdaptiveCompressionSelector {
     reasons: string[];
   } {
     const reasons: string[] = [];
-    let confidence = 0.5;
+    let confidence: number;
 
     // Analyze embedding characteristics
     const mean = this.calculateMean(embedding);

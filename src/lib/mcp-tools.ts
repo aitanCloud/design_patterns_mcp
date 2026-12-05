@@ -455,22 +455,6 @@ export class DatabaseManagerAdapter implements DatabaseManager {
     });
   }
 
-  private getTypicalUseCases(category: string): string {
-    const useCases: Record<string, string> = {
-      Creational: 'Object instantiation, resource management',
-      Structural: 'Class relationships, interface adaptation',
-      Behavioral: 'Communication, responsibility assignment',
-      Architectural: 'System organization, component interaction',
-      'Cloud-Native': 'Scalability, resilience, distributed systems',
-      Microservices: 'Service decomposition, communication patterns',
-      'AI/ML': 'Model training, inference, data processing',
-      Functional: 'Data transformation, immutability, composition',
-      Reactive: 'Asynchronous processing, event handling',
-      'Anti-Pattern': 'Common mistakes to avoid',
-    };
-
-    return useCases[category] || 'General software design';
-  }
 }
 
 /**
@@ -1034,7 +1018,8 @@ export class MCPToolsHandler {
       };
     } catch (error) {
       throw new Error(
-        `Pattern suggestion failed: ${error instanceof Error ? error.message : String(error)}`
+        `Pattern suggestion failed: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -1067,7 +1052,8 @@ export class MCPToolsHandler {
       };
     } catch (error) {
       throw new Error(
-        `Code analysis failed: ${error instanceof Error ? error.message : String(error)}`
+        `Code analysis failed: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -1124,7 +1110,8 @@ export class MCPToolsHandler {
       };
     } catch (error) {
       throw new Error(
-        `Pattern search failed: ${error instanceof Error ? error.message : String(error)}`
+        `Pattern search failed: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -1141,9 +1128,7 @@ export class MCPToolsHandler {
       if (category === 'all') {
         // Return all configuration
         for (const [key, pref] of this.config.preferences) {
-          if (!config[pref.category]) {
-            config[pref.category] = {};
-          }
+          config[pref.category] ??= {};
           (config[pref.category] as Record<string, unknown>)[key] = pref.settingValue;
         }
       } else {
@@ -1162,7 +1147,8 @@ export class MCPToolsHandler {
       });
     } catch (error) {
       throw new Error(
-        `Configuration retrieval failed: ${error instanceof Error ? error.message : String(error)}`
+        `Configuration retrieval failed: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -1205,7 +1191,8 @@ export class MCPToolsHandler {
       });
     } catch (error) {
       throw new Error(
-        `Configuration update failed: ${error instanceof Error ? error.message : String(error)}`
+        `Configuration update failed: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
       );
     }
   }
@@ -1255,7 +1242,8 @@ export class MCPToolsHandler {
       }
     } catch (error) {
       throw new Error(
-        `Pattern count failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+        `Pattern count failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        { cause: error }
       );
     }
   }

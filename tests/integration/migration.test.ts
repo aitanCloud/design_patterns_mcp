@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/unbound-method */
+ 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { DatabaseManager } from '../../src/services/database-manager';
 import { MigrationManager, Migration, MigrationOptions } from '../../src/services/migrations';

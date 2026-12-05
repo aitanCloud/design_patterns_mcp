@@ -413,8 +413,6 @@ let patternStorageService: PatternStorageService | null = null;
  * @deprecated Use container.get(TOKENS.PATTERN_STORAGE) instead
  */
 export function getPatternStorageService(): PatternStorageService {
-  if (!patternStorageService) {
-    patternStorageService = new PatternStorageService();
-  }
+  patternStorageService ??= new PatternStorageService();
   return patternStorageService;
 }
