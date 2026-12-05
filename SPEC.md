@@ -50,6 +50,7 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **BR-6** Writing the database file back (`DatabaseManager.close()` on a writable database) is
   atomic: the new image goes to a temporary file in the same directory and is renamed over the
   target, so a failed write leaves the previous file intact. The failure is logged and rethrown.
+  An in-memory (`:memory:`) database is never written to a file.
 - **BR-7** Every outbound network call (Ollama embeddings and health probe) has a timeout.
   Transient failures (network error, timeout, HTTP 408/429/5xx) are retried a bounded number of
   times with backoff; permanent failures (other 4xx, malformed body) are not retried. Each
@@ -67,6 +68,13 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   location, like `data/`), never relative to the process cwd, because MCP clients start the
   server from any directory. The directory ships in the npm package (`files`). A missing
   migrations directory is logged as an error naming the path and is never created.
+- **BR-13** The `simple-hash` fallback embedding has one implementation
+  (`simpleHashEmbedding` in `src/strategies/embedding-strategy.ts`), used for stored pattern
+  vectors and for query vectors alike, so the two always agree. Pinned by
+  `tests/unit/simple-hash-embedding-consistency.test.ts`.
+- **BR-14** Hybrid search uses one `DynamicAlphaTuner` and recommendations one
+  `RecommendationBuilder` (`src/search/handlers/`); `PatternMatcher` delegates to them rather
+  than keeping copies. Pinned by `tests/unit/search-handlers.test.ts`.
 
 ## 5. Functional requirements
 
@@ -77,7 +85,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **FR-3** `get_pattern_details(patternId)` returns the pattern, code examples and relationships.
 - **FR-4** `count_patterns(includeDetails?)` returns totals, optionally per category.
 - **FR-5** `get_health_status` and HTTP `GET /health` return the health report (database,
-  embeddings, vector ops, LLM bridge) with an HTTP status mapped from the overall state.
+  embeddings, vector ops, LLM bridge) with an HTTP status mapped from the overall state. Each
+  check runs under its own timeout, its timer is cleared when it settles, and its duration is
+  reported; a check that times out is reported unhealthy, not left pending. Accept:
+  `tests/unit/health-check-service-timeouts.test.ts`.
 - **FR-6** CLI: `design-patterns-migrate`, `-seed`, `-embeddings`; `integrity-check`.
 - **FR-7** The test gate (`pnpm test` / `vitest run`) is self-contained: a fresh checkout with
   installed dependencies builds `dist/` and the pattern database before the suites run, and each
@@ -112,7 +123,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - Security: no secrets in the repo (ES-10); HTTP auth per BR-11; dependency advisories patched
   (bun audit) as part of each upgrade cycle.
 - Observability: structured logs via `src/services/logger.ts` to stderr (stdout is the MCP
-  stdio channel and must carry only JSON-RPC).
+  stdio channel and must carry only JSON-RPC). Every text log line has one format
+  (`formatTextLogLine` in `src/strategies/logging-strategy.ts`) and is colourised only on a
+  TTY; a rethrown error keeps the original as `cause`. Accept: `tests/unit/log-line-format.test.ts`.
 - Performance: keyword search answers in well under 1 s on the full catalog
   (`tests/performance/`).
 
@@ -123,12 +136,21 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - Docker: `Dockerfile` / `docker-compose.yml`, `entrypoint.sh` builds the database unless
   `SKIP_DB_SETUP=true`.
 - Env vars: see README "Environment Variables" and `.env.example`.
+- Runtime: Node.js >= 20.9.0 (`engines`) or Bun; `bun.lock` is the canonical lockfile.
 
 ## 11. Open questions
 
 - OPEN QUESTION: whether to migrate `@xenova/transformers` (v2, unmaintained, pulls protobufjs 6
   and sharp 0.32) to `@huggingface/transformers` v3. Until then the vulnerable transitive
   packages are pinned forward with `overrides` (see CHANGELOG).
+- OPEN QUESTION: embedding model consistency. Stored vectors are produced by whichever strategy
+  was available when `generate-embeddings` ran, and query vectors by whichever is available at
+  runtime. If they differ (e.g. stored `simple-hash`, runtime Transformers.js), semantic scores are
+  meaningless. Should the server compare the stored model name with the runtime one and refuse
+  semantic search on a mismatch, or re-embed?
+- OPEN QUESTION: in stdio mode the process does not exit when stdin reaches EOF (it waits for
+  the client's signal). The MCP spec has the client close stdin and then send SIGTERM, so this is
+  compliant, but exiting on EOF would be friendlier to clients that only close the pipe.
 
 ## Standards exceptions
 
@@ -139,3 +161,17 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 
 - 2026-12-04 (UPG-2026120405a3): spec written; BR-5..BR-8, BR-10 and FR-7 added with the
   upgrade cycle's fixes.
+- 2026-12-04 (UPG-2026120405a3), by commit:
+  - `e4323a4` §9 Security: bun audit 135 -> 0 advisories; `overrides` for `@hono/node-server`,
+    `protobufjs` and `sharp`. sharp 0.35 ships prebuilt binaries, so Transformers.js now loads
+    (BR-10 path). eslint 10 flat config. `engines.node` >= 20.9.0 (§10).
+  - `9d96e54` FR-7: global setup builds `dist/` and the database; each test file gets its own
+    temp dir, so parallel files no longer delete each other's database.
+  - `3314a86` §9 Observability: rethrown errors keep `cause`. BR-2: `parseTags` no longer
+    turns an object tag into `"[object Object]"`; `Result.unwrap` always throws an `Error`.
+    Dead code removed.
+  - `1092706` BR-13, BR-14, FR-5 and §9 log format: duplicated logic merged into one symbol each.
+    This fixed a drifted simple-hash copy in `SemanticSearchService`, a health-check timer leak,
+    and a second `DynamicAlphaTuner` whose thresholds had drifted.
+  - `d50c086` BR-5, BR-6 (including `:memory:`), BR-7, BR-8, BR-10.
+  - `95d8f5c` BR-4 corrected (the server migrates and seeds at startup), BR-12 added.

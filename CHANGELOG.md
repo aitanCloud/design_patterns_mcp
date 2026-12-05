@@ -5,6 +5,32 @@ All notable changes to the Design Patterns MCP Server project will be documented
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- Dependency audit: 135 -> 0 advisories (`bun audit`). Patched `@modelcontextprotocol/sdk`,
+  `sql.js` and the dev toolchain; `overrides` pin `@hono/node-server`, `protobufjs` and `sharp`
+  forward. eslint moved to v10 with a flat config.
+
+### Fixed
+- The server started from a directory other than the package root ran no migrations and served
+  an empty catalog. Migrations now resolve from the package and ship in the npm package
+  (SPEC BR-12).
+- Transformers.js embeddings never loaded under bun (sharp's native binary was missing); they
+  load now. A load failure is logged and retried at most 3 times (BR-10).
+- Ollama calls have timeouts and a bounded retry of transient failures, and their response
+  body is validated (BR-7, BR-8).
+- A missing read-only database fails with its path instead of starting empty (BR-5). Writing
+  the database back is atomic, and `:memory:` is never written to disk (BR-6).
+- The simple-hash fallback had a drifted copy, so query and stored vectors disagreed (BR-13).
+- Health checks leaked their timeout timers (FR-5).
+- `parseTags` turned object tags into `"[object Object]"`.
+- `pnpm test` is self-contained and no longer races on a shared temp database (FR-7).
+
+### Changed
+- Duplicated logging, embedding, search and health-check logic merged into one symbol each.
+- `engines.node` is now `>=20.9.0`.
+
 ## [0.7.2] - 2026-08-16
 
 ### Changed — Version Canonicalisation Patch
