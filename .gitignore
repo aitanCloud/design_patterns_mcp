@@ -204,6 +204,7 @@ logs/
 !README.md
 !CHANGELOG.md
 !QUICKSTART.md
+!SPEC.md
 
 # OpenCode configuration  
 opencode.json
