@@ -141,6 +141,12 @@ describe('DatabaseManager file safety', () => {
     fs.chmodSync(file, 0o600);
 
     const writeFile = vi.spyOn(fs.promises, 'writeFile');
+    const realRename = fs.promises.rename.bind(fs.promises);
+    const tempModes: number[] = [];
+    vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      tempModes.push(fs.statSync(from).mode & 0o777); // the temp file, just before it lands
+      return realRename(from, to);
+    });
     const second = new DatabaseManager({ filename: file });
     await second.initialize();
     await second.close();
@@ -148,8 +154,26 @@ describe('DatabaseManager file safety', () => {
     expect(writeFile).toHaveBeenCalledWith(
       expect.stringContaining('.private.db.'),
       expect.anything(),
-      expect.objectContaining({ mode: 0o600 })
+      expect.objectContaining({ mode: 0o600, flag: 'wx' })
     );
+    expect(tempModes).toEqual([0o600]);
+  });
+
+  it('BR-6: a relative dangling link is resolved from the link\'s real directory', async () => {
+    // alias -> x/y, and x/y/link.db -> ../real/data.db, so the kernel means x/real/data.db.
+    fs.mkdirSync(path.join(dir, 'x', 'y'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'x', 'real'));
+    fs.mkdirSync(path.join(dir, 'real')); // the wrong place a string-only resolve would pick
+    fs.symlinkSync(path.join('x', 'y'), path.join(dir, 'alias'));
+    fs.symlinkSync(path.join('..', 'real', 'data.db'), path.join(dir, 'x', 'y', 'link.db'));
+
+    const db = new DatabaseManager({ filename: path.join(dir, 'alias', 'link.db') });
+    await db.initialize();
+    db.execute('CREATE TABLE t (x INTEGER)');
+    await db.close();
+
+    expect(fs.existsSync(path.join(dir, 'x', 'real', 'data.db'))).toBe(true);
+    expect(readdirSync(path.join(dir, 'real'))).toEqual([]);
   });
 });
 

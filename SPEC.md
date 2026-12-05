@@ -149,8 +149,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   `SKIP_DB_SETUP=true`.
 - Env vars: see README "Environment Variables" and `.env.example`.
 - Runtime: Node.js >= 20.9.0 (`engines`) or Bun; `bun.lock` is the canonical lockfile.
-  Development (lint, tests) needs Node >= 20.19: eslint 10's floor, and `import.meta.dirname`
-  in `tests/global-setup.ts` and `eslint.config.mjs`.
+  Development (lint, tests) needs a Node that eslint 10 supports (`^20.19.0 || ^22.13.0 || >=24`);
+  the tests and `eslint.config.mjs` also use `import.meta.dirname` (Node >= 20.11).
 
 ## 11. Open questions
 

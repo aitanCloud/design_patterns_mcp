@@ -8,6 +8,7 @@ import path from 'path';
 import fs from 'fs';
 import { logger } from './logger.js';
 import { StatementPool, SqlValue } from './statement-pool.js';
+import { randomBytes } from 'crypto';
 
 // sql.js type imports are available from @types/sql.js
 
@@ -148,12 +149,13 @@ export class DatabaseManager {
     );
     const temp = path.join(
       path.dirname(target),
-      `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`
+      `.${path.basename(target)}.${process.pid}.${Date.now()}.${randomBytes(4).toString('hex')}.tmp`
     );
     try {
       // Created with the old mode so a private database is never readable in between;
       // chmod again because the umask may have narrowed it.
-      await fs.promises.writeFile(temp, data, { mode: previousMode ?? 0o666 });
+      // 'wx': a fresh file only, so two closes can never share one temp file.
+      await fs.promises.writeFile(temp, data, { mode: previousMode ?? 0o666, flag: 'wx' });
       if (previousMode !== null) await fs.promises.chmod(temp, previousMode);
       await fs.promises.rename(temp, target);
     } catch (error) {
@@ -181,7 +183,9 @@ export class DatabaseManager {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         const st = await fs.promises.lstat(current).catch(() => null);
         if (!st?.isSymbolicLink()) return current;
-        current = path.resolve(path.dirname(current), await fs.promises.readlink(current));
+        // Relative targets resolve from the link's real directory, as the kernel does.
+        const linkDir = await fs.promises.realpath(path.dirname(current));
+        current = path.resolve(linkDir, await fs.promises.readlink(current));
       }
     }
     throw new Error(`Too many symbolic links resolving ${filename}`);
