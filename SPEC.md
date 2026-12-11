@@ -1,7 +1,13 @@
 # SPEC — design-patterns-mcp
 
 Engineering standards: this spec inherits `~/.claude/lib/standards/ENGINEERING-STANDARDS.md`
-(ES-1..ES-99); departures are listed under `## Standards exceptions`.
+(ES-1..ES-99); departures are listed under `- OPEN QUESTION: five documented settings have no effect. `CACHE_MAX_SIZE`and`CACHE_TTL`are
+  never read;`ENABLE_GRAPH_AUGMENTATION`, `EMBEDDING_COMPRESSION`and`ENABLE_MULTI_LEVEL_CACHE`  are parsed by`MCPServerConfigBuilder` into config fields that nothing consumes. The
+  multi-level cache (`src/services/multi-level-cache.ts`, with optional Redis via `REDIS_*`) is
+registered in the container and never resolved, so no request path uses it. Should these be
+wired in or removed? Until decided the docs mark them "Not wired".
+
+## Standards exceptions`.
 
 Written 2026-12-04 from the code, README.md, QUICKSTART.md and CHANGELOG.md (task
 UPG-2026120405a3). Upstream project: `apolosan/design_patterns_mcp` (MIT); this checkout is the
@@ -89,6 +95,27 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   `PatternMatcher`, as on master. Delegating to `RecommendationBuilder` adds `semanticScore` and
   `keywordScore` to PatternMatcher's recommendations (fields master did not return); the MCP tool
   adapter maps them away, so tool output is unchanged. Pinned by `tests/unit/search-handlers.test.ts`.
+  The per-step helpers are shared the same way: `toSemanticMatch` (semantic handler),
+  `buildKeywordReasons` (keyword handler) and `mergeHybridMatches` / `blendScores` (hybrid
+  combiner). Each caller passes its own keyword-score normalisation to `mergeHybridMatches`
+  (the handler's scores are already in [0, 1]; PatternMatcher's raw score is divided by 10),
+  so neither ranking changes. Pinned by `tests/unit/search-shared-helpers.test.ts`.
+- **BR-15** Every process resolves its paths the same way. The database is `DATABASE_PATH` when
+  set and non-empty (whitespace trimmed), else `<package root>/data/design-patterns.db`
+  (`resolveDatabasePathFromEnv`); the catalog is `<package root>/data/patterns`. This holds for
+  the server and for every CLI bin (`migrate`, `seed`, `generate-embeddings`,
+  `setup-relationships`, `integrity-check`), which before ignored `DATABASE_PATH` and used
+  `./data/...` of the cwd, so a globally installed bin built or checked the wrong database.
+  Pinned by `tests/unit/cli-paths.test.ts` (runs the compiled bins from a foreign cwd) and
+  `tests/unit/path-resolver.test.ts`.
+- **BR-16** A catalog file is one of three layouts: a JSON array of patterns (canonical), a
+  `{ "patterns": [...] }` container, or a single pattern object. One parser,
+  `extractPatternEntries` (`src/services/pattern-seeder.ts`), serves the seeder and the
+  relationship integrity checker. The checker had its own copy without the array layout, so
+  it never matched a real catalog file and labelled every broken reference `Unknown`. A file
+  it cannot read or parse, or a missing catalog directory, is logged as a warning naming it;
+  the labels degrade to `Unknown` and the check still runs. Pinned by
+  `tests/unit/relationship-integrity-file-map.test.ts`.
 
 ## 5. Functional requirements
 
@@ -97,12 +124,24 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **FR-2** `search_patterns(query, searchType: keyword|semantic|hybrid, category?, limit?)`.
   Accept: `tests/unit/search-args-contract.test.ts`.
 - **FR-3** `get_pattern_details(patternId)` returns the pattern, code examples and relationships.
+  Malformed examples JSON, a non-object examples value, or an entry without string `code` is
+  logged as a warning with the pattern id and skipped entry by entry; it never fails the tool.
+  Accept: `tests/unit/pattern-details-formatter.test.ts`.
 - **FR-4** `count_patterns(includeDetails?)` returns totals, optionally per category.
 - **FR-5** `get_health_status` and HTTP `GET /health` return the health report (database,
   embeddings, vector ops, LLM bridge) with an HTTP status mapped from the overall state. Each
   check runs under its own timeout, its timer is cleared when it settles, and its duration is
   reported; a check that times out is reported unhealthy, not left pending. Accept:
   `tests/unit/health-check-service-timeouts.test.ts`.
+  The database check times one `COUNT(*)` on each core table (`patterns`,
+  `pattern_relationships`, `pattern_embeddings`); a probe query that fails makes the check
+  DEGRADED, is listed in `details.performance.failedQueries` and logged, and is never timed
+  (it used to query the non-existent `relationships` and `vectors` tables and record a made-up
+  100 ms each). The embedding-coverage check has one provider (`createDatabaseCoverageProvider`)
+  for the server and the container; a failed pattern count makes the check UNHEALTHY with the
+  cause, never coverage against 0 patterns (which read an empty store on a broken database as
+  100%). Accept: `tests/unit/database-health-check-performance.test.ts`,
+  `tests/unit/embedding-coverage-provider.test.ts`.
 - **FR-6** CLI: `design-patterns-migrate`, `-seed`, `-embeddings`; `integrity-check`.
 - **FR-7** The test gate (`pnpm test` / `vitest run`) is self-contained: a fresh checkout with
   installed dependencies builds `dist/` and the pattern database before the suites run, and each
@@ -119,11 +158,11 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 
 ## 7. External integrations and failure behaviour
 
-| Integration | Used for | Failure behaviour |
-| --- | --- | --- |
-| Hugging Face hub via `@xenova/transformers` | downloading the embedding model on first use | load failure logged (BR-10); fall back to Ollama / simple-hash |
-| Ollama (`http://localhost:11434`) | optional embeddings | timeout + bounded retry (BR-7), validated body (BR-8), then fallback |
-| Redis (optional, `ENABLE_MULTI_LEVEL_CACHE`) | L3 cache | ASSUMPTION: optional; unavailable Redis degrades to in-process cache |
+| Integration                                  | Used for                                     | Failure behaviour                                                    |
+| -------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
+| Hugging Face hub via `@xenova/transformers`  | downloading the embedding model on first use | load failure logged (BR-10); fall back to Ollama / simple-hash       |
+| Ollama (`http://localhost:11434`)            | optional embeddings                          | timeout + bounded retry (BR-7), validated body (BR-8), then fallback |
+| Redis (optional, `ENABLE_MULTI_LEVEL_CACHE`) | L3 cache                                     | ASSUMPTION: optional; unavailable Redis degrades to in-process cache |
 
 ## 8. Edge cases and error handling
 
@@ -151,7 +190,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   `TRANSPORT_MODE=http`.
 - Docker: `Dockerfile` / `docker-compose.yml`, `entrypoint.sh` builds the database unless
   `SKIP_DB_SETUP=true`.
-- Env vars: see README "Environment Variables" and `.env.example`.
+- Env vars: see README "Environment Variables" and `.env.example`. The README table is true: a
+  variable it lists as working is read by the code, and one with no effect is marked "Not
+  wired" (pinned by `tests/unit/readme-env-vars.test.ts`).
 - Runtime: Node.js >= 20.9.0 (`engines`) or Bun; `bun.lock` is the canonical lockfile. The floor
   is set by the runtime dependency sharp 0.35.6 (`engines.node >=20.9.0`), the first sharp line
   without the libvips/libheif advisories (GHSA-f88m-g3jw-g9cj, GHSA-rgj7-g3m4-5g8c). Dev-only
@@ -217,3 +258,14 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
     throwing; `FuzzyHealthCheck.check()` rejects (never throws) when a sub-check fails; §10
     names the runtime driver of the Node floor; §11 cites the advisory behind each override and
     the real-pipeline test.
+- 2026-12-11 (UPG-20261211aa97), second upgrade cycle:
+  - `f01ede3` §9 Security: typescript-eslint 8.75.0; `bun audit` 0 -> 0.
+  - `f3b621b` BR-14: PatternMatcher's semantic mapping, keyword reasons and hybrid merge
+    delegate to the handlers' helpers; its local copies of the search types are gone
+    (jscpd 3 clones -> 0).
+  - `df678f4` FR-5: one embedding-coverage provider; a failed count is UNHEALTHY.
+  - `3ce2e70` FR-5: the database probe queries the real tables; failures are DEGRADED and logged.
+  - `ec02023` BR-15, BR-16 added: CLI bins honour `DATABASE_PATH` and the packaged catalog; the
+    integrity checker reads every catalog layout and logs skipped files.
+  - `16ee9fc` FR-3: malformed examples are logged and skipped entry by entry.
+  - `d4df5af` §10, §11: README/QUICKSTART env tables corrected; the no-op settings recorded.

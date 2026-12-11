@@ -7,12 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (second upgrade cycle, 2026-12-11)
+
+- The CLI bins (`design-patterns-migrate`, `-seed`, `-embeddings`, `setup-relationships`,
+  `integrity-check`) ignored `DATABASE_PATH` and read `./data/` of the current directory, so
+  run from anywhere else they failed or built a second database. They now resolve paths like
+  the server (SPEC BR-15).
+- `integrity-check` labelled every broken relationship's file `Unknown`: its catalog parser did
+  not understand the array layout every catalog file uses. It now shares the seeder's parser
+  and logs files it cannot read (BR-16).
+- The database health check queried tables that do not exist and reported a made-up 100 ms per
+  failed query; it now probes the real tables and reports failures as DEGRADED (FR-5).
+- The embedding-coverage health check counted a failed pattern query as 0 patterns, so a broken
+  database with no embeddings showed 100% coverage; it now reports UNHEALTHY (FR-5).
+- `get_pattern_details` dropped all code examples silently when one entry was malformed; bad
+  entries are now logged and skipped one by one (FR-3).
+- README/QUICKSTART listed five settings that have no effect (`ENABLE_GRAPH_AUGMENTATION`,
+  `EMBEDDING_COMPRESSION`, `ENABLE_MULTI_LEVEL_CACHE`, `CACHE_MAX_SIZE`, `CACHE_TTL`); they are
+  now marked "Not wired", and `DATABASE_PATH`'s default is stated correctly.
+
 ### Security
+
 - Dependency audit: 135 -> 0 advisories (`bun audit`). Patched `@modelcontextprotocol/sdk`,
   `sql.js` and the dev toolchain; `overrides` pin `@hono/node-server`, `protobufjs` and `sharp`
   forward. eslint moved to v10 with a flat config.
 
 ### Fixed
+
 - The server started from a directory other than the package root ran no migrations and served
   an empty catalog. Migrations now resolve from the package and ship in the npm package
   (SPEC BR-12).
@@ -37,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FuzzyHealthCheck.check()` reports a failing sub-check as a rejected promise.
 
 ### Changed
+
 - Duplicated logging, embedding, search and health-check logic merged into one symbol each.
 - `engines.node` is now `>=20.9.0`, required by sharp 0.35.6 (the fixed line for its libvips
   advisories). Developing (lint, tests) needs eslint 10's Node range: `^20.19.0 || ^22.13.0 || >=24`.
@@ -366,7 +388,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Excludes node_modules, test files, and development artifacts
   - Reduces build time and image size
 
-- **Documentation**: 
+- **Documentation**:
   - QUICKSTART: Step-by-step Docker setup guide
   - Updated README with Docker deployment section
   - Test scripts: `test-mcp-http.js` and `test-mcp-stdio.js`
@@ -464,6 +486,7 @@ Comprehensive research and integration of new design patterns across 12 major ca
 ### 🎉 **Hybrid Search Engine & Blended RAG Architecture**
 
 #### Hybrid Search Implementation
+
 - **Blended RAG Architecture**: Combines dense (vector) + sparse (TF-IDF) + graph-augmented retrieval
 - **Search Fusion Strategies**: Weighted scoring and reciprocal rank fusion (RRF) for optimal results
 - **Multi-Level Caching**: L1 in-memory LRU + L3 SQLite persistent cache with 95%+ hit rate
@@ -476,6 +499,7 @@ Comprehensive research and integration of new design patterns across 12 major ca
 - **Migration 006**: Sparse terms table for TF-IDF keyword search
 
 #### Performance & Quality
+
 - **Test Suite**: 464 test cases across 41 test files (100% pass rate)
 - **Pattern Catalog**: 642+ patterns (661 JSON files, 642 unique in database)
 - **Build Status**: 0 TypeScript compilation errors, 0 critical errors
@@ -485,6 +509,7 @@ Comprehensive research and integration of new design patterns across 12 major ca
 - **MCP Protocol Compliance**: Perfect integration with Claude, Cursor and other MCP clients
 
 #### New Environment Variables
+
 - `ENABLE_HYBRID_SEARCH=true` - Enable blended RAG (semantic + keyword + graph)
 - `ENABLE_GRAPH_AUGMENTATION=true` - Enable graph-augmented retrieval
 - `EMBEDDING_COMPRESSION=true` - Enable dimensionality reduction for faster search
@@ -494,6 +519,7 @@ Comprehensive research and integration of new design patterns across 12 major ca
 - Redis L2 cache optional via `REDIS_HOST`, `REDIS_PORT`, `REDIS_KEY_PREFIX`
 
 #### Architectural Improvements
+
 - **Circuit Breaker Pattern**: Protection against cascade failures in external services
 - **Command Pattern CLI**: Complete CLI command standardization (seed, migrate, embeddings)
 - **Health Check Pattern**: Systematic monitoring of Database, VectorOps, LLM services
@@ -509,18 +535,21 @@ Comprehensive research and integration of new design patterns across 12 major ca
 ### 🎉 **Test Suite Expansion & Full Production Validation**
 
 #### Zero Lint Errors
+
 - **Lint Status**: 0 errors, 0 warnings ✅
 - **Build Status**: Valid TypeScript compilation ✅
 - **Test Status**: 322/322 passing (100%) ✅
 - **Code Quality**: 100% - All ESLint issues resolved
 
 #### Test Suite Expansion
+
 - **Test Count**: Expanded from 299 to 322 tests (+23 new tests)
 - **32 Test Files**: All passing with comprehensive coverage
 - **Performance Tests**: 13 benchmarks validating throughput
 - **Contract Tests**: MCP protocol compliance verified
 
 #### Full Validation Suite
+
 - **Build**: Clean compilation with zero TypeScript errors
 - **Tests**: Complete test suite passing (322/322)
 - **Lint**: ESLint validation passing across all 52 source files
@@ -534,29 +563,34 @@ Comprehensive research and integration of new design patterns across 12 major ca
 ### 🎉 **Phase 5 Complete: Final Optimizations and Full Validation**
 
 #### Architecture Excellence
+
 - **6 Design Patterns Implemented**: DI Container, Strategy Logging, Builder Config, Health Check, Command CLI, Circuit Breaker
 - **SOLID Principles**: Complete adherence to Single Responsibility, Open/Closed, Liskov Substitution, Interface Segregation, Dependency Inversion
 - **Clean Architecture**: Clear separation of concerns with proper layering (Presentation/Application/Domain/Infrastructure)
 
 #### Performance & Quality
+
 - **Perfect Build**: 0 TypeScript errors, 0 critical warnings, clean compilation
 - **Test Coverage Excellence**: 299/300 tests passing (99.7% success rate)
 - **Type Safety 100%**: Zero 'any'/'unknown' types, complete type guards and assertions
 - **Big O Optimization**: Complexity analyzed, N+1 queries prevented, optimized bundle
 
 #### Codebase Optimization
+
 - **Dead Code Removed**: Unused files removed (backups, temporary, broken)
 - **Import Cleanup**: Unused imports removed, optimized structure
 - **Memory Leak Prevention**: Object Pool pattern with bounded management (max 100 statements)
 - **Zero Race Conditions**: Circuit Breaker and locks prevent concurrent corruption
 
 #### Enterprise Features
+
 - **Production Monitoring**: Health checks for Database, VectorOps, LLM services
 - **Resilience Patterns**: Circuit Breaker prevents cascade failures
 - **Structured Logging**: Professional system with 4 interchangeable strategies
 - **Configuration Management**: Builder pattern with validation and dev/prod presets
 
 #### Documentation & Compliance
+
 - **README Updated**: Current status, documented architecture, complete usage guide
 - **IMPROVEMENT_PLAN**: All 5 phases documented as complete
 - **Memory Registry**: All architectural decisions recorded
