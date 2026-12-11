@@ -20,6 +20,31 @@ import type {
   KeywordSearchHandlerConfig,
 } from '../types/search-types.js';
 
+/**
+ * Explain a keyword match: which of the pattern's name, description and category each query
+ * word appears in (SPEC BR-14: shared with PatternMatcher). `queryWords` are lower-case.
+ */
+export function buildKeywordReasons(queryWords: string[], pattern: PatternSummary): string[] {
+  const reasons: string[] = [];
+  const name = pattern.name.toLowerCase();
+  const description = pattern.description.toLowerCase();
+  const category = pattern.category.toLowerCase();
+
+  for (const word of queryWords) {
+    if (name.includes(word)) {
+      reasons.push(`Pattern name contains "${word}"`);
+    }
+    if (description.includes(word)) {
+      reasons.push(`Pattern description mentions "${word}"`);
+    }
+    if (category.includes(word)) {
+      reasons.push(`Pattern category matches "${word}"`);
+    }
+  }
+
+  return reasons.length > 0 ? reasons : ['Keyword-based pattern match'];
+}
+
 const DEFAULT_CONFIG: KeywordSearchHandlerConfig = {
   maxResults: 10,
   minConfidence: 0.05,
@@ -69,12 +94,9 @@ export class KeywordSearchHandler implements SearchHandler {
       this.patternMap.set(pattern.id, patternSummary);
 
       // Build document text: name + description + tags + category
-      const text = [
-        pattern.name,
-        pattern.description,
-        parsedTags.join(' '),
-        pattern.category,
-      ].join(' ');
+      const text = [pattern.name, pattern.description, parsedTags.join(' '), pattern.category].join(
+        ' '
+      );
 
       documents.push({ id: pattern.id, text });
     }
@@ -137,7 +159,7 @@ export class KeywordSearchHandler implements SearchHandler {
             pattern,
             confidence,
             matchType: 'keyword' as const,
-            reasons: this.generateKeywordReasons(request.query, pattern),
+            reasons: buildKeywordReasons(this.tokenizeQuery(request.query), pattern),
             metadata: {
               keywordScore: result.normalized,
               finalScore: confidence,
@@ -200,7 +222,7 @@ export class KeywordSearchHandler implements SearchHandler {
             pattern,
             confidence,
             matchType: 'keyword' as const,
-            reasons: this.generateKeywordReasons(request.query, pattern),
+            reasons: buildKeywordReasons(this.tokenizeQuery(request.query), pattern),
             metadata: {
               keywordScore: result.normalized,
               finalScore: confidence,
@@ -223,28 +245,6 @@ export class KeywordSearchHandler implements SearchHandler {
   }
 
   /**
-   * Generate reasons for keyword matches
-   */
-  private generateKeywordReasons(query: string, pattern: PatternSummary): string[] {
-    const queryWords = this.tokenizeQuery(query);
-    const reasons: string[] = [];
-
-    for (const word of queryWords) {
-      if (pattern.name.toLowerCase().includes(word)) {
-        reasons.push(`Pattern name contains "${word}"`);
-      }
-      if (pattern.description.toLowerCase().includes(word)) {
-        reasons.push(`Pattern description mentions "${word}"`);
-      }
-      if (pattern.category.toLowerCase().includes(word)) {
-        reasons.push(`Pattern category matches "${word}"`);
-      }
-    }
-
-    return reasons.length > 0 ? reasons : ['Keyword-based pattern match'];
-  }
-
-  /**
    * Tokenize query for keyword matching
    */
   private tokenizeQuery(query: string): string[] {
@@ -252,6 +252,6 @@ export class KeywordSearchHandler implements SearchHandler {
       .toLowerCase()
       .replace(/[^\w\s]/g, ' ')
       .split(/\s+/)
-      .filter((word) => word.length > 2);
+      .filter(word => word.length > 2);
   }
 }

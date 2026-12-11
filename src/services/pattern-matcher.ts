@@ -11,10 +11,31 @@ import { structuredLogger } from '../utils/logger.js';
 import { parseTags } from '../utils/parse-tags.js';
 import { EmbeddingServiceAdapter } from '../adapters/embedding-service-adapter.js';
 import { simpleHashEmbedding } from '../strategies/embedding-strategy.js';
-import { DynamicAlphaTuner } from '../handlers/hybrid-search-combiner.js';
+import { DynamicAlphaTuner, mergeHybridMatches } from '../handlers/hybrid-search-combiner.js';
 import { RecommendationBuilder } from '../handlers/recommendation-builder.js';
-import type { DynamicAlphaResult } from '../types/search-types.js';
+import { toSemanticMatch } from '../handlers/semantic-search-handler.js';
+import { buildKeywordReasons } from '../handlers/keyword-search-handler.js';
+import type {
+  DynamicAlphaResult,
+  MatchResult,
+  PatternRequest,
+  PatternSummary,
+} from '../types/search-types.js';
 
+/** PatternMatcher's raw keyword score (0..~20) to a confidence: score / 10, capped at 0.99. */
+function normalizeRawKeywordScore(score: number): number {
+  return Math.min(score / 10, 0.99);
+}
+
+/** A `patterns` row as the keyword searches read it (tags still JSON text). */
+interface KeywordPatternRow {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  complexity: string;
+  tags: string;
+}
 
 // Define CodeAnalysisResult interface locally since it's not exported in compiled JS
 interface CodeAnalysisResult {
@@ -51,36 +72,6 @@ interface PatternMatcherConfig {
   semanticWeight: number;
   keywordWeight: number;
   useFuzzyRefinement?: boolean;
-}
-
-// Local interfaces for pattern matching
-interface PatternSummary {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  complexity?: string;
-  tags?: string[];
-}
-
-interface PatternRequest {
-  id: string;
-  query: string;
-  categories?: string[];
-  maxResults?: number;
-  programmingLanguage?: string;
-}
-
-interface MatchResult {
-  pattern: PatternSummary;
-  confidence: number;
-  matchType: 'semantic' | 'keyword' | 'hybrid';
-  reasons: string[];
-  metadata: {
-    semanticScore?: number;
-    keywordScore?: number;
-    finalScore: number;
-  };
 }
 
 export class PatternMatcher {
@@ -121,7 +112,7 @@ export class PatternMatcher {
       structuredLogger.debug('pattern-matcher', 'Starting pattern matching', {
         query: request.query,
         useFuzzyRefinement: this.config.useFuzzyRefinement,
-        config: this.config
+        config: this.config,
       });
       // Check cache first
       const cacheKey = `pattern_match:${request.query}:${JSON.stringify({
@@ -135,7 +126,7 @@ export class PatternMatcher {
         structuredLogger.debug('pattern-matcher', 'Cache hit for pattern matching', {
           query: request.query,
           cacheKey,
-          resultsCount: (cachedResult as PatternRecommendation[]).length
+          resultsCount: (cachedResult as PatternRecommendation[]).length,
         });
         return cachedResult as PatternRecommendation[];
       }
@@ -175,9 +166,12 @@ export class PatternMatcher {
         keywordSearchEnabled: this.config.useKeywordSearch,
         hybridSearchEnabled: this.config.useHybridSearch,
         fuzzyRefinementEnabled: this.config.useFuzzyRefinement,
-        avgConfidence: finalResults.length > 0
-          ? (finalResults.reduce((sum, r) => sum + r.confidence, 0) / finalResults.length).toFixed(3)
-          : '0.000'
+        avgConfidence:
+          finalResults.length > 0
+            ? (
+                finalResults.reduce((sum, r) => sum + r.confidence, 0) / finalResults.length
+              ).toFixed(3)
+            : '0.000',
       });
 
       return finalResults;
@@ -185,7 +179,7 @@ export class PatternMatcher {
       const totalTime = Date.now() - startTime;
       structuredLogger.error('pattern-matcher', 'Pattern matching failed', error as Error, {
         query: request.query,
-        processingTimeMs: totalTime
+        processingTimeMs: totalTime,
       });
       throw error;
     }
@@ -263,23 +257,7 @@ export class PatternMatcher {
         minUsageCount: 0,
       });
 
-      const matches = searchResults.map(result => ({
-        pattern: {
-          id: result.patternId,
-          name: result.pattern?.name ?? 'Unknown Pattern',
-          category: result.pattern?.category ?? 'Unknown',
-          description: result.pattern?.description ?? 'No description available',
-        },
-        confidence: result.score,
-        matchType: 'semantic' as const,
-        reasons: [`Semantic similarity: ${(result.score * 100).toFixed(1)}%`],
-        metadata: {
-          semanticScore: result.score,
-          finalScore: result.score,
-        },
-      }));
-
-      return matches;
+      return searchResults.map(toSemanticMatch);
     } catch (error) {
       structuredLogger.error(
         'pattern-matcher',
@@ -296,14 +274,7 @@ export class PatternMatcher {
    */
   private async keywordSearch(request: PatternRequest): Promise<MatchResult[]> {
     try {
-      const queryWords = await Promise.resolve(this.tokenizeQuery(request.query));
-      const matches: MatchResult[] = [];
-
-      // Build SQL query
-      let sql = `
-        SELECT id, name, category, description, complexity, tags
-        FROM patterns
-      `;
+      let sql = 'SELECT id, name, category, description, complexity, tags FROM patterns';
       const params: string[] = [];
 
       if (request.categories && request.categories.length > 0) {
@@ -311,50 +282,10 @@ export class PatternMatcher {
         params.push(...request.categories);
       }
 
-      const patterns = this.db.query<{
-        id: string;
-        name: string;
-        category: string;
-        description: string;
-        complexity: string;
-        tags: string;
-       }>(sql, params);
-
-       for (const pattern of patterns) {
-         const parsedTags = parseTags(pattern.tags);
-         const score = this.calculateKeywordScore(queryWords, {
-           id: pattern.id,
-           name: pattern.name,
-           category: pattern.category,
-           description: pattern.description,
-           complexity: pattern.complexity,
-           tags: parsedTags,
-         });
-         const confidence = Math.min(score / 10, 0.99); // Normalize score, cap at 0.99
-
-         if (confidence >= this.config.minConfidence) {
-           const parsedPattern = {
-             id: pattern.id,
-             name: pattern.name,
-             category: pattern.category,
-             description: pattern.description,
-             complexity: pattern.complexity,
-             tags: parsedTags,
-           };
-           matches.push({
-             pattern: parsedPattern,
-             confidence,
-             matchType: 'keyword' as const,
-             reasons: this.generateKeywordReasons(queryWords, parsedPattern),
-            metadata: {
-              keywordScore: score,
-              finalScore: confidence,
-            },
-          });
-        }
-      }
-
-      return matches;
+      const rows = this.db.query<KeywordPatternRow>(sql, params);
+      return await Promise.resolve(
+        this.scoreKeywordMatches(rows, this.tokenizeQuery(request.query), this.config.minConfidence)
+      );
     } catch (error) {
       structuredLogger.error('pattern-matcher', 'Keyword search failed', error as Error);
       return [];
@@ -366,56 +297,14 @@ export class PatternMatcher {
    */
   private async broadKeywordSearch(request: PatternRequest): Promise<MatchResult[]> {
     try {
-      const queryWords = await Promise.resolve(this.tokenizeQuery(request.query));
-      const matches: MatchResult[] = [];
-
-      // Get all patterns (no category filter)
-      const patterns = this.db.query<{
-        id: string;
-        name: string;
-        category: string;
-        description: string;
-        complexity: string;
-        tags: string;
-      }>(`SELECT id, name, category, description, complexity, tags FROM patterns`);
-
-      for (const pattern of patterns) {
-        const parsedTags = parseTags(pattern.tags);
-        const score = this.calculateKeywordScore(queryWords, {
-          id: pattern.id,
-          name: pattern.name,
-          category: pattern.category,
-          description: pattern.description,
-          complexity: pattern.complexity,
-          tags: parsedTags,
-        });
-        const confidence = Math.min(score / 10, 0.99);
-
-        // Lower threshold for broad search
-        if (confidence >= 0.01) {
-          const parsedPattern = {
-            id: pattern.id,
-            name: pattern.name,
-            category: pattern.category,
-            description: pattern.description,
-            complexity: pattern.complexity,
-            tags: parsedTags,
-          };
-          matches.push({
-            pattern: parsedPattern,
-            confidence,
-            matchType: 'keyword' as const,
-            reasons: this.generateKeywordReasons(queryWords, parsedPattern),
-            metadata: {
-              keywordScore: score,
-              finalScore: confidence,
-            },
-          });
-        }
-      }
-
+      const rows = this.db.query<KeywordPatternRow>(
+        'SELECT id, name, category, description, complexity, tags FROM patterns'
+      );
+      const matches = this.scoreKeywordMatches(rows, this.tokenizeQuery(request.query), 0.01);
       // Return top matches
-      return matches.sort((a, b) => b.confidence - a.confidence).slice(0, 10);
+      return await Promise.resolve(
+        matches.sort((a, b) => b.confidence - a.confidence).slice(0, 10)
+      );
     } catch (error) {
       structuredLogger.error('pattern-matcher', 'Broad keyword search failed', error as Error);
       return [];
@@ -423,59 +312,55 @@ export class PatternMatcher {
   }
 
   /**
-    * Combine semantic and keyword matches using hybrid scoring
-    */
-    private combineMatches(matches: MatchResult[], alphaResult: DynamicAlphaResult): MatchResult[] {
-      const patternMap = new Map<string, MatchResult[]>();
+   * Score each row against the query words and keep those at or above `minConfidence`.
+   * Confidence is the raw keyword score / 10, capped at 0.99; the raw score is kept in
+   * `metadata.keywordScore` (combineMatches normalizes it the same way).
+   */
+  private scoreKeywordMatches(
+    rows: KeywordPatternRow[],
+    queryWords: string[],
+    minConfidence: number
+  ): MatchResult[] {
+    const matches: MatchResult[] = [];
+    for (const row of rows) {
+      const pattern: PatternSummary = {
+        id: row.id,
+        name: row.name,
+        category: row.category,
+        description: row.description,
+        complexity: row.complexity,
+        tags: parseTags(row.tags),
+      };
+      const score = this.calculateKeywordScore(queryWords, pattern);
+      const confidence = normalizeRawKeywordScore(score);
 
-      for (const match of matches) {
-        const existing = patternMap.get(match.pattern.id) ?? [];
-        existing.push(match);
-        patternMap.set(match.pattern.id, existing);
-      }
-
-      const combinedMatches: MatchResult[] = [];
-
-      const semanticWeight = alphaResult?.semanticAlpha ?? this.config.semanticWeight;
-      const keywordWeight = alphaResult?.keywordAlpha ?? this.config.keywordWeight;
-
-      for (const [, patternMatches] of patternMap) {
-        const semanticMatch = patternMatches.find(m => m.matchType === 'semantic');
-        const keywordMatch = patternMatches.find(m => m.matchType === 'keyword');
-
-        const semanticScore = semanticMatch?.metadata.semanticScore ?? 0;
-        const keywordScoreRaw = keywordMatch?.metadata.keywordScore ?? 0;
-        const keywordScore = Math.min(keywordScoreRaw / 10, 0.99);
-
-        let finalScore = 0;
-        if (semanticScore > 0 && keywordScore > 0) {
-          finalScore = (semanticWeight * semanticScore + keywordWeight * keywordScore) /
-                       (semanticWeight + keywordWeight);
-        } else if (semanticScore > 0) {
-          finalScore = semanticScore;
-        } else if (keywordScore > 0) {
-          finalScore = keywordScore;
-        }
-
-        finalScore = Math.min(Math.max(finalScore, 0), 1);
-
-        const reasons = [...(semanticMatch?.reasons ?? []), ...(keywordMatch?.reasons ?? [])];
-
-        combinedMatches.push({
-          pattern: patternMatches[0].pattern,
-          confidence: finalScore,
-          matchType: 'hybrid' as const,
-          reasons,
+      if (confidence >= minConfidence) {
+        matches.push({
+          pattern,
+          confidence,
+          matchType: 'keyword',
+          reasons: buildKeywordReasons(queryWords, pattern),
           metadata: {
-            semanticScore,
-            keywordScore,
-            finalScore,
+            keywordScore: score,
+            finalScore: confidence,
           },
         });
       }
-
-      return combinedMatches;
     }
+    return matches;
+  }
+
+  /**
+   * Combine semantic and keyword matches using hybrid scoring (shared merge, SPEC BR-14)
+   */
+  private combineMatches(matches: MatchResult[], alphaResult: DynamicAlphaResult): MatchResult[] {
+    return mergeHybridMatches(
+      matches,
+      alphaResult.semanticAlpha,
+      alphaResult.keywordAlpha,
+      normalizeRawKeywordScore
+    );
+  }
 
   /**
    * Build recommendations for the ranked matches (shared with the SearchMediator
@@ -555,7 +440,8 @@ export class PatternMatcher {
    */
   private calculateKeywordScore(queryWords: string[], pattern: PatternSummary): number {
     let score = 0;
-    const patternText = `${pattern.name} ${pattern.description} ${parseTags(pattern.tags).join(' ')}`.toLowerCase();
+    const patternText =
+      `${pattern.name} ${pattern.description} ${parseTags(pattern.tags).join(' ')}`.toLowerCase();
 
     for (const word of queryWords) {
       if (patternText.includes(word)) {
@@ -574,27 +460,6 @@ export class PatternMatcher {
     }
 
     return score;
-  }
-
-  /**
-   * Generate reasons for keyword matches
-   */
-  private generateKeywordReasons(queryWords: string[], pattern: PatternSummary): string[] {
-    const reasons: string[] = [];
-
-    for (const word of queryWords) {
-      if (pattern.name.toLowerCase().includes(word)) {
-        reasons.push(`Pattern name contains "${word}"`);
-      }
-      if (pattern.description.toLowerCase().includes(word)) {
-        reasons.push(`Pattern description mentions "${word}"`);
-      }
-      if (pattern.category.toLowerCase().includes(word)) {
-        reasons.push(`Pattern category matches "${word}"`);
-      }
-    }
-
-    return reasons.length > 0 ? reasons : ['Keyword-based pattern match'];
   }
 
   /**

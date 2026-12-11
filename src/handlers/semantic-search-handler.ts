@@ -16,6 +16,28 @@ import type {
   SemanticSearchHandlerConfig,
 } from '../types/search-types.js';
 import { simpleHashEmbedding } from '../strategies/embedding-strategy.js';
+import type { VectorSearchResult } from '../models/vector.js';
+
+/**
+ * Map one vector search result to a semantic match (SPEC BR-14: shared with PatternMatcher).
+ */
+export function toSemanticMatch(result: VectorSearchResult): MatchResult {
+  return {
+    pattern: {
+      id: result.patternId,
+      name: result.pattern?.name ?? 'Unknown Pattern',
+      category: result.pattern?.category ?? 'Unknown',
+      description: result.pattern?.description ?? 'No description available',
+    },
+    confidence: result.score,
+    matchType: 'semantic',
+    reasons: [`Semantic similarity: ${(result.score * 100).toFixed(1)}%`],
+    metadata: {
+      semanticScore: result.score,
+      finalScore: result.score,
+    },
+  };
+}
 
 const DEFAULT_CONFIG: SemanticSearchHandlerConfig = {
   maxResults: 10,
@@ -47,11 +69,7 @@ export class SemanticSearchHandler implements SearchHandler {
     if (result.success) {
       return result.value;
     }
-    structuredLogger.error(
-      'semantic-search-handler',
-      'Semantic search failed',
-      result.error
-    );
+    structuredLogger.error('semantic-search-handler', 'Semantic search failed', result.error);
     return [];
   }
 
@@ -72,23 +90,9 @@ export class SemanticSearchHandler implements SearchHandler {
       });
 
       const matches: MatchResult[] = searchResults
-        .filter((result) => result.score >= this.config.minConfidence)
+        .filter(result => result.score >= this.config.minConfidence)
         .slice(0, this.config.maxResults)
-        .map((result) => ({
-          pattern: {
-            id: result.patternId,
-            name: result.pattern?.name ?? 'Unknown Pattern',
-            category: result.pattern?.category ?? 'Unknown',
-            description: result.pattern?.description ?? 'No description available',
-          },
-          confidence: result.score,
-          matchType: 'semantic' as const,
-          reasons: [`Semantic similarity: ${(result.score * 100).toFixed(1)}%`],
-          metadata: {
-            semanticScore: result.score,
-            finalScore: result.score,
-          },
-        }));
+        .map(toSemanticMatch);
 
       const duration = Date.now() - startTime;
       structuredLogger.debug('semantic-search-handler', 'Semantic search completed', {
@@ -147,5 +151,4 @@ export class SemanticSearchHandler implements SearchHandler {
   private generateFallbackEmbedding(query: string): number[] {
     return simpleHashEmbedding(query);
   }
-
 }

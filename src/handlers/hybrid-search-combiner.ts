@@ -12,6 +12,68 @@ import type {
   HybridCombinerConfig,
 } from '../types/search-types.js';
 
+/**
+ * Weighted blend of a semantic and a keyword score, clamped to [0, 1] (SPEC BR-3). When only
+ * one score is positive it is used as is.
+ */
+export function blendScores(
+  semanticScore: number,
+  keywordScore: number,
+  semanticWeight: number,
+  keywordWeight: number
+): number {
+  let finalScore = 0;
+  if (semanticScore > 0 && keywordScore > 0) {
+    finalScore =
+      (semanticWeight * semanticScore + keywordWeight * keywordScore) /
+      (semanticWeight + keywordWeight);
+  } else if (semanticScore > 0) {
+    finalScore = semanticScore;
+  } else if (keywordScore > 0) {
+    finalScore = keywordScore;
+  }
+  return Math.min(Math.max(finalScore, 0), 1);
+}
+
+/**
+ * Merge semantic and keyword matches of the same pattern into one hybrid match each
+ * (SPEC BR-14: shared by HybridSearchCombiner and PatternMatcher). `normalizeKeywordScore`
+ * maps the caller's stored keyword score to [0, 1), since the two callers store it on
+ * different scales. Patterns keep their first-seen order.
+ */
+export function mergeHybridMatches(
+  matches: MatchResult[],
+  semanticWeight: number,
+  keywordWeight: number,
+  normalizeKeywordScore: (raw: number) => number
+): MatchResult[] {
+  const patternMap = new Map<string, MatchResult[]>();
+  for (const match of matches) {
+    const existing = patternMap.get(match.pattern.id) ?? [];
+    existing.push(match);
+    patternMap.set(match.pattern.id, existing);
+  }
+
+  const combinedMatches: MatchResult[] = [];
+  for (const [, patternMatches] of patternMap) {
+    const semanticMatch = patternMatches.find(m => m.matchType === 'semantic');
+    const keywordMatch = patternMatches.find(m => m.matchType === 'keyword');
+
+    const semanticScore = semanticMatch?.metadata.semanticScore ?? 0;
+    const keywordScore = normalizeKeywordScore(keywordMatch?.metadata.keywordScore ?? 0);
+    const finalScore = blendScores(semanticScore, keywordScore, semanticWeight, keywordWeight);
+
+    combinedMatches.push({
+      pattern: patternMatches[0].pattern,
+      confidence: finalScore,
+      matchType: 'hybrid',
+      reasons: [...(semanticMatch?.reasons ?? []), ...(keywordMatch?.reasons ?? [])],
+      metadata: { semanticScore, keywordScore, finalScore },
+    });
+  }
+  return combinedMatches;
+}
+
 // Technical keywords that suggest more specific/semantic search
 const TECHNICAL_KEYWORDS = [
   'pattern',
@@ -43,16 +105,7 @@ const TECHNICAL_KEYWORDS = [
 ];
 
 // Query type indicators
-const EXPLORATORY_WORDS = [
-  'best',
-  'good',
-  'how',
-  'what',
-  'why',
-  'explain',
-  'learn',
-  'understand',
-];
+const EXPLORATORY_WORDS = ['best', 'good', 'how', 'what', 'why', 'explain', 'learn', 'understand'];
 const SPECIFIC_WORDS = ['implement', 'code', 'example', 'use', 'apply', 'create', 'write'];
 
 const DEFAULT_CONFIG: HybridCombinerConfig = {
@@ -89,12 +142,12 @@ export class DynamicAlphaTuner {
 
   private analyzeQuery(query: string): QueryAnalysis {
     const normalizedQuery = query.toLowerCase();
-    const words = normalizedQuery.split(/\s+/).filter((w) => w.length > 0);
+    const words = normalizedQuery.split(/\s+/).filter(w => w.length > 0);
     const queryLength = query.length;
     const wordCount = words.length;
 
-    const technicalTermCount = words.filter((word) =>
-      TECHNICAL_KEYWORDS.some((keyword) => word.includes(keyword))
+    const technicalTermCount = words.filter(word =>
+      TECHNICAL_KEYWORDS.some(keyword => word.includes(keyword))
     ).length;
 
     const exploratoryScore = EXPLORATORY_WORDS.reduce((score, word) => {
@@ -121,9 +174,7 @@ export class DynamicAlphaTuner {
     };
   }
 
-  private computeAlphaFromAnalysis(
-    analysis: QueryAnalysis
-  ): Omit<DynamicAlphaResult, 'analysis'> {
+  private computeAlphaFromAnalysis(analysis: QueryAnalysis): Omit<DynamicAlphaResult, 'analysis'> {
     let semanticAlpha: number;
     let keywordAlpha: number;
     let queryType: 'exploratory' | 'specific' | 'balanced';
@@ -206,7 +257,7 @@ export class HybridSearchCombiner {
    * Apply weights to semantic matches
    */
   applySemanticWeight(matches: MatchResult[], weight: number): MatchResult[] {
-    return matches.map((match) => ({
+    return matches.map(match => ({
       ...match,
       confidence: match.confidence * weight,
       metadata: {
@@ -220,7 +271,7 @@ export class HybridSearchCombiner {
    * Apply weights to keyword matches
    */
   applyKeywordWeight(matches: MatchResult[], weight: number): MatchResult[] {
-    return matches.map((match) => ({
+    return matches.map(match => ({
       ...match,
       confidence: match.confidence * weight,
       metadata: {
@@ -234,59 +285,14 @@ export class HybridSearchCombiner {
    * Combine semantic and keyword matches using hybrid scoring
    */
   combineMatches(matches: MatchResult[], alphaResult?: DynamicAlphaResult): MatchResult[] {
-    const patternMap = new Map<string, MatchResult[]>();
-
-    for (const match of matches) {
-      const existing = patternMap.get(match.pattern.id) ?? [];
-      existing.push(match);
-      patternMap.set(match.pattern.id, existing);
-    }
-
-    const combinedMatches: MatchResult[] = [];
-
     const semanticWeight = alphaResult?.semanticAlpha ?? this.config.defaultSemanticWeight;
     const keywordWeight = alphaResult?.keywordAlpha ?? this.config.defaultKeywordWeight;
 
-    for (const [, patternMatches] of patternMap) {
-      const semanticMatch = patternMatches.find((m) => m.matchType === 'semantic');
-      const keywordMatch = patternMatches.find((m) => m.matchType === 'keyword');
-
-      const semanticScore = semanticMatch?.metadata.semanticScore ?? 0;
-      const keywordScoreRaw = keywordMatch?.metadata.keywordScore ?? 0;
-      // keywordScore is already normalized [0,1] from KeywordSearchHandler
-      // (post-fix: result.normalized instead of raw BM25).
-      const keywordScore = Math.min(Math.max(keywordScoreRaw, 0), 0.99);
-
-      let finalScore = 0;
-      if (semanticScore > 0 && keywordScore > 0) {
-        finalScore =
-          (semanticWeight * semanticScore + keywordWeight * keywordScore) /
-          (semanticWeight + keywordWeight);
-      } else if (semanticScore > 0) {
-        finalScore = semanticScore;
-      } else if (keywordScore > 0) {
-        finalScore = keywordScore;
-      }
-
-      finalScore = Math.min(Math.max(finalScore, 0), 1);
-
-      const reasons = [
-        ...(semanticMatch?.reasons ?? []),
-        ...(keywordMatch?.reasons ?? []),
-      ];
-
-      combinedMatches.push({
-        pattern: patternMatches[0].pattern,
-        confidence: finalScore,
-        matchType: 'hybrid' as const,
-        reasons,
-        metadata: {
-          semanticScore,
-          keywordScore,
-          finalScore,
-        },
-      });
-    }
+    // keywordScore is already normalized [0,1] from KeywordSearchHandler
+    // (post-fix: result.normalized instead of raw BM25).
+    const combinedMatches = mergeHybridMatches(matches, semanticWeight, keywordWeight, raw =>
+      Math.min(Math.max(raw, 0), 0.99)
+    );
 
     structuredLogger.debug('hybrid-combiner', 'Combined search results', {
       inputMatches: matches.length,
