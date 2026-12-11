@@ -3,8 +3,15 @@
  * Monitors database connectivity, performance, and basic operations
  */
 
-import { HealthCheck, HealthCheckResult, HealthStatus, HealthUtils, HealthCheckSeverity } from './types.js';
+import {
+  HealthCheck,
+  HealthCheckResult,
+  HealthStatus,
+  HealthUtils,
+  HealthCheckSeverity,
+} from './types.js';
 import { DatabaseManager } from '../services/database-manager.js';
+import { logger } from '../services/logger.js';
 
 interface ConnectivityTestResult {
   test_value: number;
@@ -12,10 +19,22 @@ interface ConnectivityTestResult {
 }
 
 interface PerformanceTestResult {
-  pattern_count: number;
-  relationship_count?: number;
-  vector_count?: number;
+  count: number;
 }
+
+interface PerformanceProbeResult {
+  duration: number;
+  queryCount: number;
+  failedQueries: Array<{ query: string; error: string }>;
+  message: string;
+}
+
+/** One COUNT per core table of the schema (migrations 001/002). */
+const PERFORMANCE_PROBE_QUERIES = [
+  'SELECT COUNT(*) AS count FROM patterns',
+  'SELECT COUNT(*) AS count FROM pattern_relationships',
+  'SELECT COUNT(*) AS count FROM pattern_embeddings',
+] as const;
 
 export class DatabaseHealthCheck implements HealthCheck {
   name = 'database';
@@ -51,7 +70,14 @@ export class DatabaseHealthCheck implements HealthCheck {
       let message = 'Database is healthy and responsive';
       let severity = HealthCheckSeverity.LOW;
 
-      if (performanceResult.duration > 1000) {
+      if (performanceResult.failedQueries.length > 0) {
+        overallStatus = HealthStatus.DEGRADED;
+        message =
+          `Database is responsive but ${performanceResult.failedQueries.length} of ` +
+          `${PERFORMANCE_PROBE_QUERIES.length} probe queries failed: ` +
+          performanceResult.failedQueries.map(f => f.error).join('; ');
+        severity = HealthCheckSeverity.MEDIUM;
+      } else if (performanceResult.duration > 1000) {
         overallStatus = HealthStatus.DEGRADED;
         message = `Database is responsive but slow (${performanceResult.duration}ms)`;
         severity = HealthCheckSeverity.MEDIUM;
@@ -65,13 +91,12 @@ export class DatabaseHealthCheck implements HealthCheck {
         {
           connectivity: connectivityResult,
           performance: performanceResult,
-          totalDuration: duration
+          totalDuration: duration,
         },
         undefined,
         severity,
         this.tags
       );
-
     } catch (error) {
       const duration = Date.now() - startTime;
       return HealthUtils.createResult(
@@ -89,7 +114,9 @@ export class DatabaseHealthCheck implements HealthCheck {
 
   private testConnectivity(): Promise<{ success: boolean; message: string; error?: Error }> {
     try {
-      const result = this.db.queryOne<ConnectivityTestResult>('SELECT 1 as test_value, sqlite_version() as version');
+      const result = this.db.queryOne<ConnectivityTestResult>(
+        'SELECT 1 as test_value, sqlite_version() as version'
+      );
 
       if (!result) {
         return Promise.resolve({
@@ -109,7 +136,6 @@ export class DatabaseHealthCheck implements HealthCheck {
         success: true,
         message: `Database connected successfully (SQLite ${result.version})`,
       });
-
     } catch (error) {
       return Promise.resolve({
         success: false,
@@ -119,39 +145,34 @@ export class DatabaseHealthCheck implements HealthCheck {
     }
   }
 
-  private testPerformance(): { duration: number; queryCount: number; message: string } {
-    const testQueries = [
-      'SELECT COUNT(*) as pattern_count FROM patterns',
-      'SELECT COUNT(*) as relationship_count FROM relationships',
-      'SELECT COUNT(*) as vector_count FROM vectors WHERE pattern_id IS NOT NULL LIMIT 10'
-    ];
+  /**
+   * Time one COUNT query per core table (SPEC FR-5). Only queries that succeed are timed; a
+   * failed one is listed in `failedQueries` and logged, never given a made-up duration.
+   */
+  private testPerformance(): PerformanceProbeResult {
+    const durations: number[] = [];
+    const failedQueries: Array<{ query: string; error: string }> = [];
 
-    const results: number[] = [];
-    let totalQueries = 0;
-
-    for (const query of testQueries) {
+    for (const query of PERFORMANCE_PROBE_QUERIES) {
+      const startTime = Date.now();
       try {
-        const startTime = Date.now();
-        const result = this.db.queryOne<PerformanceTestResult>(query);
-        const duration = Date.now() - startTime;
-        results.push(duration);
-        totalQueries++;
-
-        if (result === null || result === undefined) {
-          // This is acceptable for empty databases
-        }
-      } catch {
-        results.push(100);
-        totalQueries++;
+        this.db.queryOne<PerformanceTestResult>(query);
+        durations.push(Date.now() - startTime);
+      } catch (error) {
+        const cause = error instanceof Error ? error : new Error(String(error));
+        failedQueries.push({ query, error: cause.message });
+        logger.warn('database-health-check', `Probe query failed: ${query}`, cause);
       }
     }
 
-    const avgDuration = results.length > 0 ? results.reduce((a, b) => a + b, 0) / results.length : 0;
+    const avgDuration =
+      durations.length > 0 ? durations.reduce((a, b) => a + b, 0) / durations.length : 0;
 
     return {
       duration: Math.round(avgDuration),
-      queryCount: totalQueries,
-      message: `Average query time: ${Math.round(avgDuration)}ms over ${totalQueries} queries`
+      queryCount: durations.length,
+      failedQueries,
+      message: `Average query time: ${Math.round(avgDuration)}ms over ${durations.length} queries`,
     };
   }
 
