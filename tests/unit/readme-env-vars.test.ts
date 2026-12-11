@@ -24,8 +24,10 @@ function readTree(dir: string): string {
 
 function readmeEnvRows(): Array<{ name: string; wired: boolean }> {
   const readme = readFileSync(path.join(projectRoot, 'README.md'), 'utf8');
-  const section = readme.split('## Environment Variables')[1]?.split('\n## ')[0] ?? '';
-  return [...section.matchAll(/^\| `([A-Z0-9_]+)` \|.*$/gm)].map(match => ({
+  // The first top-level "## Environment Variables" section; column padding is free (prettier
+  // aligns markdown tables).
+  const section = readme.split('\n## Environment Variables\n')[1]?.split('\n## ')[0] ?? '';
+  return [...section.matchAll(/^\|\s*`([A-Z0-9_]+)`\s*\|.*$/gm)].map(match => ({
     name: match[1],
     wired: !match[0].includes('Not wired'),
   }));
