@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: design-patterns-mcp
     ports:
-      - "${HTTP_PORT:-3000}:${HTTP_PORT:-3000}"
+      - '${HTTP_PORT:-3000}:${HTTP_PORT:-3000}'
     environment:
       - TRANSPORT_MODE=${TRANSPORT_MODE:-http}
       - HTTP_BIND_HOST=${HTTP_BIND_HOST:-0.0.0.0}
@@ -14,7 +14,6 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - DATABASE_PATH=/app/data/design-patterns.db
       - ENABLE_HYBRID_SEARCH=true
-      - ENABLE_GRAPH_AUGMENTATION=true
       - SKIP_DB_SETUP=false
     volumes:
       - design-patterns-data:/app/data
@@ -22,10 +21,10 @@ services:
     healthcheck:
       test:
         [
-          "CMD",
-          "sh",
-          "-c",
-          "if [ \"${DISABLE_HEALTHCHECK:-0}\" = \"1\" ] || [ \"${TRANSPORT_MODE:-http}\" = \"stdio\" ]; then exit 0; fi; wget -q --spider \"http://127.0.0.1:${HTTP_PORT:-3000}${HEALTH_CHECK_PATH:-/health}\"",
+          'CMD',
+          'sh',
+          '-c',
+          'if [ "${DISABLE_HEALTHCHECK:-0}" = "1" ] || [ "${TRANSPORT_MODE:-http}" = "stdio" ]; then exit 0; fi; wget -q --spider "http://127.0.0.1:${HTTP_PORT:-3000}${HEALTH_CHECK_PATH:-/health}"',
         ]
       interval: 30s
       timeout: 10s

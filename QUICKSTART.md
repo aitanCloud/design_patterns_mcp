@@ -81,6 +81,7 @@ bun run test-mcp-http.js http://localhost:3000/mcp
 ### Claude Desktop (`.mcp.json`)
 
 **File location:**
+
 - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
 - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 
@@ -95,8 +96,7 @@ bun run test-mcp-http.js http://localhost:3000/mcp
       "env": {
         "LOG_LEVEL": "info",
         "DATABASE_PATH": "/absolute/path/to/design-patterns-mcp/data/design-patterns.db",
-        "ENABLE_HYBRID_SEARCH": "true",
-        "ENABLE_GRAPH_AUGMENTATION": "true"
+        "ENABLE_HYBRID_SEARCH": "true"
       }
     }
   }
@@ -108,6 +108,7 @@ bun run test-mcp-http.js http://localhost:3000/mcp
 ### Cursor (`.mcp.json`)
 
 **File location:**
+
 - Global: `~/.cursor/mcp.json`
 - Project: `.cursor/mcp.json` (in project root)
 
@@ -122,8 +123,7 @@ bun run test-mcp-http.js http://localhost:3000/mcp
       "env": {
         "LOG_LEVEL": "info",
         "DATABASE_PATH": "/absolute/path/to/design-patterns-mcp/data/design-patterns.db",
-        "ENABLE_HYBRID_SEARCH": "true",
-        "ENABLE_GRAPH_AUGMENTATION": "true"
+        "ENABLE_HYBRID_SEARCH": "true"
       }
     }
   }
@@ -133,6 +133,7 @@ bun run test-mcp-http.js http://localhost:3000/mcp
 > **Important:** Cursor does not reliably honor the `cwd` field for stdio MCP servers. Always use absolute paths for both `args` and `DATABASE_PATH`. Relative paths will resolve against the user's home directory, causing "Cannot find module" or database errors.
 
 **Project-level config with interpolation:**
+
 ```json
 {
   "mcpServers": {
@@ -155,6 +156,7 @@ bun run test-mcp-http.js http://localhost:3000/mcp
 ### OpenCode (`opencode.json`)
 
 **File location:**
+
 - Global: `~/.config/opencode/opencode.json`
 - Project: `opencode.json` (in project root)
 
@@ -214,11 +216,8 @@ cat > ~/.config/shared-mcp/design-patterns.json << 'EOF'
         "LOG_LEVEL": "info",
         "DATABASE_PATH": "/absolute/path/to/design-patterns-mcp/data/design-patterns.db",
         "ENABLE_HYBRID_SEARCH": "true",
-        "ENABLE_GRAPH_AUGMENTATION": "true",
-        "EMBEDDING_COMPRESSION": "true",
         "ENABLE_FUZZY_LOGIC": "true",
-        "ENABLE_TELEMETRY": "true",
-        "ENABLE_MULTI_LEVEL_CACHE": "true"
+        "ENABLE_TELEMETRY": "true"
       }
     }
   }
@@ -271,18 +270,18 @@ ln -sf ~/.config/shared-mcp/design-patterns.json ~/.cursor/mcp.json
 
 ## Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `TRANSPORT_MODE` | `stdio` | Transport mode (`stdio` or `http`) |
-| `HTTP_PORT` | `3000` | HTTP port |
-| `DATABASE_PATH` | `./data/design-patterns.db` | SQLite database path |
-| `LOG_LEVEL` | `info` | Log level (`debug`, `info`, `warn`, `error`) |
-| `ENABLE_HYBRID_SEARCH` | `true` | Enable hybrid search |
-| `ENABLE_GRAPH_AUGMENTATION` | `true` | Enable graph augmentation |
-| `EMBEDDING_COMPRESSION` | `true` | Enable embedding compression |
-| `ENABLE_FUZZY_LOGIC` | `true` | Enable fuzzy logic |
-| `ENABLE_TELEMETRY` | `true` | Enable telemetry |
-| `ENABLE_MULTI_LEVEL_CACHE` | `true` | Enable multi-level cache |
+| Variable                    | Default                             | Description                                       |
+| --------------------------- | ----------------------------------- | ------------------------------------------------- |
+| `TRANSPORT_MODE`            | `stdio`                             | Transport mode (`stdio` or `http`)                |
+| `HTTP_PORT`                 | `3000`                              | HTTP port                                         |
+| `DATABASE_PATH`             | `<package>/data/design-patterns.db` | SQLite database path (server and CLI bins)        |
+| `LOG_LEVEL`                 | `info`                              | Log level (`debug`, `info`, `warn`, `error`)      |
+| `ENABLE_HYBRID_SEARCH`      | `true`                              | Enable hybrid search                              |
+| `ENABLE_GRAPH_AUGMENTATION` | —                                   | _Not wired in this version: no effect (SPEC §11)_ |
+| `EMBEDDING_COMPRESSION`     | —                                   | _Not wired in this version: no effect (SPEC §11)_ |
+| `ENABLE_FUZZY_LOGIC`        | `true`                              | Enable fuzzy logic                                |
+| `ENABLE_TELEMETRY`          | `true`                              | Enable telemetry                                  |
+| `ENABLE_MULTI_LEVEL_CACHE`  | —                                   | _Not wired in this version: no effect (SPEC §11)_ |
 
 ---
 

@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Test Status](https://img.shields.io/badge/tests-654%20%7C%20100%25-brightgreen.svg)](#testing)
 [![Patterns](https://img.shields.io/badge/patterns-710-orange.svg)](#available-pattern-categories)
-[![Built for](https://img.shields.io/badge/built%20for-AI%20coding%20agents-8a2be2.svg)]()
+[![Built for](https://img.shields.io/badge/built%20for-AI%20coding%20agents-8a2be2.svg)](<>)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.3-blue.svg)](https://www.typescriptlang.org/)
 
 An intelligent MCP (Model Context Protocol) server that provides design pattern recommendations using hybrid search (semantic + keyword + graph augmentation). Access **710 design patterns** across 90+ categories through a natural language interface with advanced blended RAG architecture.
@@ -38,31 +38,31 @@ Configure in your MCP client (Claude Desktop, Cursor, etc.) and start discoverin
 
 ## Features
 
-| Feature | Description |
-|---------|-------------|
-| **Hybrid Search Engine** | Blended RAG combining semantic, keyword (BM25), and graph-augmented retrieval |
-| **710 Patterns** | Comprehensive catalog across 90+ categories including **Feature Flag** / Feature Toggle for progressive delivery and experimentation |
-| **MCP Integration** | Seamless integration with Claude, Cursor, and other MCP clients |
-| **Multi-Level Caching** | L1 in-memory + L3 SQLite cache with 95%+ hit rate |
-| **Event Bus System** | Decoupled service communication via pub/sub |
-| **Telemetry & Health** | Real-time performance metrics and system monitoring |
-| **SOLID Architecture** | Clean, maintainable codebase following best practices |
-| **Production Ready** | 654 test cases across 77 test files with 100% pass rate (0 failures, 0 skips) |
+| Feature                  | Description                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Hybrid Search Engine** | Blended RAG combining semantic, keyword (BM25), and graph-augmented retrieval                                                        |
+| **710 Patterns**         | Comprehensive catalog across 90+ categories including **Feature Flag** / Feature Toggle for progressive delivery and experimentation |
+| **MCP Integration**      | Seamless integration with Claude, Cursor, and other MCP clients                                                                      |
+| **Multi-Level Caching**  | L1 in-memory + L3 SQLite cache with 95%+ hit rate                                                                                    |
+| **Event Bus System**     | Decoupled service communication via pub/sub                                                                                          |
+| **Telemetry & Health**   | Real-time performance metrics and system monitoring                                                                                  |
+| **SOLID Architecture**   | Clean, maintainable codebase following best practices                                                                                |
+| **Production Ready**     | 654 test cases across 77 test files with 100% pass rate (0 failures, 0 skips)                                                        |
 
 ## Available Pattern Categories
 
-| Category | Count | Examples |
-|----------|-------|----------|
-| **Classic GoF Patterns** | 34 | Factory, Builder, Observer, Strategy, Command |
-| **Architectural Patterns** | 56 | MVC, Clean Architecture, Hexagonal, DDD, **Feature Flag** |
-| **Microservices & Cloud** | 39 | Circuit Breaker, Saga, Service Mesh |
-| **Data Engineering** | 54 | Repository, CQRS, Event Sourcing |
-| **AI/ML & MLOps** | 46 | RAG, Fine-Tuning, Model Compression |
-| **React Patterns** | 27 | Hooks, Server Components, Performance |
-| **Blockchain & Web3** | 115 | DeFi, NFTs, Smart Contracts, MEV |
-| **Concurrency & Reactive** | 45 | Producer-Consumer, Actor Model |
-| **Security** | 21 | OAuth, RBAC, Zero Trust |
-| **Functional Programming** | 26 | Monads, Functors, Higher-Order Functions |
+| Category                   | Count | Examples                                                  |
+| -------------------------- | ----- | --------------------------------------------------------- |
+| **Classic GoF Patterns**   | 34    | Factory, Builder, Observer, Strategy, Command             |
+| **Architectural Patterns** | 56    | MVC, Clean Architecture, Hexagonal, DDD, **Feature Flag** |
+| **Microservices & Cloud**  | 39    | Circuit Breaker, Saga, Service Mesh                       |
+| **Data Engineering**       | 54    | Repository, CQRS, Event Sourcing                          |
+| **AI/ML & MLOps**          | 46    | RAG, Fine-Tuning, Model Compression                       |
+| **React Patterns**         | 27    | Hooks, Server Components, Performance                     |
+| **Blockchain & Web3**      | 115   | DeFi, NFTs, Smart Contracts, MEV                          |
+| **Concurrency & Reactive** | 45    | Producer-Consumer, Actor Model                            |
+| **Security**               | 21    | OAuth, RBAC, Zero Trust                                   |
+| **Functional Programming** | 26    | Monads, Functors, Higher-Order Functions                  |
 
 ## Architecture
 
@@ -109,13 +109,13 @@ Ask natural language questions through your MCP client:
 
 ### MCP Tools
 
-| Tool | Description |
-|------|-------------|
-| `find_patterns` | Hybrid search for patterns using problem descriptions |
-| `search_patterns` | Keyword or semantic search with filtering |
-| `get_pattern_details` | Comprehensive pattern information with code examples |
-| `count_patterns` | Statistics about available patterns |
-| `get_health_status` | System health and service status |
+| Tool                  | Description                                           |
+| --------------------- | ----------------------------------------------------- |
+| `find_patterns`       | Hybrid search for patterns using problem descriptions |
+| `search_patterns`     | Keyword or semantic search with filtering             |
+| `get_pattern_details` | Comprehensive pattern information with code examples  |
+| `count_patterns`      | Statistics about available patterns                   |
+| `get_health_status`   | System health and service status                      |
 
 ## Installation
 
@@ -161,11 +161,8 @@ Add to your MCP client configuration (Claude Desktop, Cursor, etc.):
         "LOG_LEVEL": "info",
         "DATABASE_PATH": "/absolute/path/to/design-patterns-mcp/data/design-patterns.db",
         "ENABLE_HYBRID_SEARCH": "true",
-        "ENABLE_GRAPH_AUGMENTATION": "true",
-        "EMBEDDING_COMPRESSION": "true",
         "ENABLE_FUZZY_LOGIC": "true",
-        "ENABLE_TELEMETRY": "true",
-        "ENABLE_MULTI_LEVEL_CACHE": "true"
+        "ENABLE_TELEMETRY": "true"
       }
     }
   }
@@ -176,24 +173,24 @@ Add to your MCP client configuration (Claude Desktop, Cursor, etc.):
 
 ## Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `LOG_LEVEL` | `info` | Logging level (debug, info, warn, error) |
-| `DATABASE_PATH` | `./data/design-patterns.db` | SQLite database path |
-| `ENABLE_HYBRID_SEARCH` | `true` | Enable blended RAG search |
-| `ENABLE_GRAPH_AUGMENTATION` | `true` | Enable pattern relationship traversal |
-| `EMBEDDING_COMPRESSION` | `true` | Dimensionality reduction |
-| `ENABLE_FUZZY_LOGIC` | `true` | Fuzzy logic result refinement |
-| `ENABLE_TELEMETRY` | `true` | Performance metrics |
-| `ENABLE_MULTI_LEVEL_CACHE` | `true` | L1 + L3 caching |
-| `MAX_CONCURRENT_REQUESTS` | `10` | Request concurrency limit |
-| `CACHE_MAX_SIZE` | `1000` | Cache size limit |
-| `CACHE_TTL` | `3600000` | Cache TTL in milliseconds |
-| `TRANSPORT_MODE` | `stdio` | Transport mode (stdio/http) |
-| `HTTP_PORT` | `3000` | HTTP port (http mode) |
-| `MCP_ENDPOINT` | `/mcp` | MCP endpoint path |
-| `HEALTH_CHECK_PATH` | `/health` | Health check path |
-| `SKIP_DB_SETUP` | `false` | Skip database setup |
+| Variable                    | Default                             | Description                                                                                                                |
+| --------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `LOG_LEVEL`                 | `info`                              | Logging level (debug, info, warn, error)                                                                                   |
+| `DATABASE_PATH`             | `<package>/data/design-patterns.db` | SQLite database path; read by the server and every CLI bin, never resolved against the cwd unless you pass a relative path |
+| `ENABLE_HYBRID_SEARCH`      | `true`                              | Enable blended RAG search                                                                                                  |
+| `ENABLE_GRAPH_AUGMENTATION` | —                                   | _Not wired in this version: no effect (SPEC §11)_                                                                          |
+| `EMBEDDING_COMPRESSION`     | —                                   | _Not wired in this version: no effect (SPEC §11)_                                                                          |
+| `ENABLE_FUZZY_LOGIC`        | `true`                              | Fuzzy logic result refinement                                                                                              |
+| `ENABLE_TELEMETRY`          | `true`                              | Performance metrics                                                                                                        |
+| `ENABLE_MULTI_LEVEL_CACHE`  | —                                   | _Not wired in this version: no effect (SPEC §11)_                                                                          |
+| `MAX_CONCURRENT_REQUESTS`   | `10`                                | Request concurrency limit                                                                                                  |
+| `CACHE_MAX_SIZE`            | —                                   | _Not wired in this version: no effect (SPEC §11)_                                                                          |
+| `CACHE_TTL`                 | —                                   | _Not wired in this version: no effect (SPEC §11)_                                                                          |
+| `TRANSPORT_MODE`            | `stdio`                             | Transport mode (stdio/http)                                                                                                |
+| `HTTP_PORT`                 | `3000`                              | HTTP port (http mode)                                                                                                      |
+| `MCP_ENDPOINT`              | `/mcp`                              | MCP endpoint path                                                                                                          |
+| `HEALTH_CHECK_PATH`         | `/health`                           | Health check path                                                                                                          |
+| `SKIP_DB_SETUP`             | `false`                             | Skip database setup                                                                                                        |
 
 ## Docker Deployment
 
@@ -218,15 +215,15 @@ docker compose up --build -d
 
 ### Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `TRANSPORT_MODE` | `stdio` | Transport mode (stdio/http) |
-| `HTTP_PORT` | `3000` | HTTP port (http mode) |
-| `MCP_ENDPOINT` | `/mcp` | MCP endpoint path |
-| `HEALTH_CHECK_PATH` | `/health` | Health check path |
-| `DATABASE_PATH` | `/app/data/design-patterns.db` | SQLite database path |
-| `LOG_LEVEL` | `info` | Logging level |
-| `SKIP_DB_SETUP` | `false` | Skip database setup |
+| Variable            | Default                        | Description                 |
+| ------------------- | ------------------------------ | --------------------------- |
+| `TRANSPORT_MODE`    | `stdio`                        | Transport mode (stdio/http) |
+| `HTTP_PORT`         | `3000`                         | HTTP port (http mode)       |
+| `MCP_ENDPOINT`      | `/mcp`                         | MCP endpoint path           |
+| `HEALTH_CHECK_PATH` | `/health`                      | Health check path           |
+| `DATABASE_PATH`     | `/app/data/design-patterns.db` | SQLite database path        |
+| `LOG_LEVEL`         | `info`                         | Logging level               |
+| `SKIP_DB_SETUP`     | `false`                        | Skip database setup         |
 
 ### Endpoints (HTTP mode)
 
@@ -278,16 +275,16 @@ bun run test:performance -- --timeout 30000
 
 This project implements the patterns it documents:
 
-| Pattern | Implementation |
-|---------|----------------|
-| Repository | `repositories/pattern-repository.ts` |
-| Service Layer | `services/pattern-service.ts` |
-| Object Pool | `services/statement-pool.ts` |
-| Dependency Injection | `core/container.ts` |
-| Strategy | `strategies/search-strategy.ts` |
-| Event Bus | `events/event-bus.ts` |
-| Multi-Level Cache | `services/multi-level-cache.ts` |
-| Builder | `core/config-builder.ts` |
+| Pattern              | Implementation                       |
+| -------------------- | ------------------------------------ |
+| Repository           | `repositories/pattern-repository.ts` |
+| Service Layer        | `services/pattern-service.ts`        |
+| Object Pool          | `services/statement-pool.ts`         |
+| Dependency Injection | `core/container.ts`                  |
+| Strategy             | `strategies/search-strategy.ts`      |
+| Event Bus            | `events/event-bus.ts`                |
+| Multi-Level Cache    | `services/multi-level-cache.ts`      |
+| Builder              | `core/config-builder.ts`             |
 
 ## Vector search (runtime honesty)
 
