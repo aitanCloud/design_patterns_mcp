@@ -64,8 +64,15 @@ describe('PatternCompositionEngine', () => {
   describe('detectAntiPatterns', () => {
     it('should detect pattern overload', () => {
       const patterns = createMockPatterns([
-        'Singleton', 'Factory Method', 'Abstract Factory', 'Builder', 'Prototype',
-        'Adapter', 'Decorator', 'Facade', 'Observer'
+        'Singleton',
+        'Factory Method',
+        'Abstract Factory',
+        'Builder',
+        'Prototype',
+        'Adapter',
+        'Decorator',
+        'Facade',
+        'Observer',
       ]);
 
       const antiPatterns = compositionEngine.detectAntiPatterns(patterns);
@@ -140,9 +147,11 @@ describe('PatternCompositionEngine', () => {
         'performance'
       );
 
-      expect(performanceSuggestions.some(s => 
-        s.patterns.includes('Flyweight') || s.patterns.includes('Object Pool')
-      )).toBe(true);
+      expect(
+        performanceSuggestions.some(
+          s => s.patterns.includes('Flyweight') || s.patterns.includes('Object Pool')
+        )
+      ).toBe(true);
     });
   });
 
@@ -203,28 +212,46 @@ describe('PatternCompositionEngine', () => {
       const patterns = createMockPatterns(['Singleton', 'Prototype']);
       const result = compositionEngine.analyzeComposition(patterns);
 
-      expect(result.violations.some(v => 
-        v.rule.id === 'singleton-prototype-conflict'
-      )).toBe(true);
+      expect(result.violations.some(v => v.rule.id === 'singleton-prototype-conflict')).toBe(true);
     });
 
     it('should apply factory-abstract-factory recommendation', () => {
       const patterns = createMockPatterns(['Factory Method', 'Abstract Factory']);
       const result = compositionEngine.analyzeComposition(patterns);
 
-      expect(result.synergies.some(s => 
-        s.patterns.includes('Factory Method') && s.patterns.includes('Abstract Factory')
-      )).toBe(true);
+      expect(
+        result.synergies.some(
+          s => s.patterns.includes('Factory Method') && s.patterns.includes('Abstract Factory')
+        )
+      ).toBe(true);
     });
   });
 
   describe('performance and scalability', () => {
     it('should handle large pattern sets efficiently', () => {
       const patterns = createMockPatterns([
-        'Singleton', 'Factory Method', 'Abstract Factory', 'Builder', 'Prototype',
-        'Adapter', 'Bridge', 'Composite', 'Decorator', 'Facade', 'Flyweight', 'Proxy',
-        'Chain of Responsibility', 'Command', 'Iterator', 'Mediator', 'Memento', 'Observer',
-        'State', 'Strategy', 'Template Method', 'Visitor'
+        'Singleton',
+        'Factory Method',
+        'Abstract Factory',
+        'Builder',
+        'Prototype',
+        'Adapter',
+        'Bridge',
+        'Composite',
+        'Decorator',
+        'Facade',
+        'Flyweight',
+        'Proxy',
+        'Chain of Responsibility',
+        'Command',
+        'Iterator',
+        'Mediator',
+        'Memento',
+        'Observer',
+        'State',
+        'Strategy',
+        'Template Method',
+        'Visitor',
       ]);
 
       const startTime = performance.now();
@@ -235,20 +262,15 @@ describe('PatternCompositionEngine', () => {
       expect(result).toBeDefined();
     });
 
-    it('should cache results for repeated analysis', () => {
+    // The engine keeps no cache (analysis is a pure function of its input), so this pins
+    // determinism, not speed: comparing two sub-millisecond wall-clock timings was flaky.
+    it('returns identical results for repeated analysis of the same patterns', () => {
       const patterns = createMockPatterns(['Factory Method', 'Abstract Factory']);
 
-      const startTime1 = performance.now();
       const result1 = compositionEngine.analyzeComposition(patterns);
-      const endTime1 = performance.now();
-
-      const startTime2 = performance.now();
       const result2 = compositionEngine.analyzeComposition(patterns);
-      const endTime2 = performance.now();
 
-      // Second call should be faster (cached)
-      expect(endTime2 - startTime2).toBeLessThanOrEqual(endTime1 - startTime1);
-      expect(result1.score).toBe(result2.score);
+      expect(result2).toEqual(result1);
     });
   });
 });
@@ -294,15 +316,31 @@ function createMockPatterns(patternNames: string[]): Pattern[] {
  */
 function getPatternCategory(patternName: string): string {
   const creational = ['Singleton', 'Factory Method', 'Abstract Factory', 'Builder', 'Prototype'];
-  const structural = ['Adapter', 'Bridge', 'Composite', 'Decorator', 'Facade', 'Flyweight', 'Proxy'];
+  const structural = [
+    'Adapter',
+    'Bridge',
+    'Composite',
+    'Decorator',
+    'Facade',
+    'Flyweight',
+    'Proxy',
+  ];
   const behavioral = [
-    'Chain of Responsibility', 'Command', 'Iterator', 'Mediator', 'Memento',
-    'Observer', 'State', 'Strategy', 'Template Method', 'Visitor'
+    'Chain of Responsibility',
+    'Command',
+    'Iterator',
+    'Mediator',
+    'Memento',
+    'Observer',
+    'State',
+    'Strategy',
+    'Template Method',
+    'Visitor',
   ];
 
   if (creational.includes(patternName)) return 'creational';
   if (structural.includes(patternName)) return 'structural';
   if (behavioral.includes(patternName)) return 'behavioral';
-  
+
   return 'other';
 }
