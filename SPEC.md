@@ -283,3 +283,12 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
     by the checker; BR-14 PatternMatcher scale pinned.
   - Supervisor review: BR-14 PatternMatcher weight rule pinned (config weights when hybrid is off,
     tuner alphas when on); BR-15 CLI test asserts the seeded database holds patterns.
+    Evidence (head `f803f26`). BR-15 RED: `resolvePatternsPath` (`src/core/path-resolver.ts:41`)
+    pointed at `data/patterns-does-not-exist`, `pnpm test tests/unit/cli-paths.test.ts` -> rc=1,
+    `Tests 2 failed (2)`. The seed test fails its exit-status check (`pattern-seeder Failed to read
+pattern files Error: ENOENT ... scandir '<repo>/data/patterns-does-not-exist'`, `expected 1 to
+be +0`) and integrity-check fails the same way. The seeder also exits 1 when it inserts no
+    patterns, and `SELECT COUNT(*) FROM patterns > 0` checks the result positively. GREEN: break
+    reverted -> `Tests 2 passed (2)`, rc=0. BR-14 mutation: `if (this.config.useHybridSearch)` ->
+    `if (true)` in `performMatching` -> `Tests 1 failed | 14 passed (15)`; reverted -> 15 passed.
+    Gate: `pnpm test` rc=0, 93 files / 756 tests passed; eslint 0; tsc 0.
