@@ -44,7 +44,10 @@ import { HealthCheckService } from './health/health-check-service.js';
 import { HealthStatus } from './health/types.js';
 import { DatabaseHealthCheck } from './health/database-health-check.js';
 import { VectorOperationsHealthCheck } from './health/vector-operations-health-check.js';
-import { EmbeddingCoverageHealthCheck } from './health/embedding-coverage-health-check.js';
+import {
+  EmbeddingCoverageHealthCheck,
+  createDatabaseCoverageProvider,
+} from './health/embedding-coverage-health-check.js';
 import { LLMBridgeHealthCheck } from './health/llm-bridge-health-check.js';
 import type { Logger } from './services/logger.js';
 
@@ -131,7 +134,6 @@ class DesignPatternsMCPServer {
         useReRanking: true,
       });
 
-
       this.searchMediator = new SearchMediator(this.db, this.vectorOps, new CacheService(), {
         maxResults: 5,
         minConfidence: 0.05,
@@ -156,18 +158,9 @@ class DesignPatternsMCPServer {
       const dbCheck = new DatabaseHealthCheck(this.db);
       const vectorCheck = new VectorOperationsHealthCheck(this.vectorOps);
       const llmCheck = new LLMBridgeHealthCheck(this.llmBridge ?? null);
-      const coverageProvider = {
-        getTotalVectors: () => this.vectorOps.getStats().totalVectors,
-        getPatternCount: () => {
-          try {
-            const rows = this.db.query<{ c: number }>("SELECT COUNT(*) AS c FROM patterns");
-            return rows[0]?.c ?? 0;
-          } catch {
-            return 0;
-          }
-        },
-      };
-      const coverageCheck = new EmbeddingCoverageHealthCheck(coverageProvider);
+      const coverageCheck = new EmbeddingCoverageHealthCheck(
+        createDatabaseCoverageProvider(this.db, this.vectorOps)
+      );
 
       this.healthCheckService.registerHealthCheck(dbCheck);
       this.healthCheckService.registerHealthCheck(vectorCheck);
@@ -725,11 +718,7 @@ async function main(): Promise<void> {
 // Run if this is the main module
 if (import.meta.url === `file://${process.argv[1]}`) {
   main().catch(error => {
-    logger.error(
-      'main',
-      'Fatal error',
-      error instanceof Error ? error : new Error(String(error))
-    );
+    logger.error('main', 'Fatal error', error instanceof Error ? error : new Error(String(error)));
     process.exit(1);
   });
 }

@@ -14,15 +14,35 @@
  */
 
 import { HealthCheck, HealthCheckResult, HealthStatus, HealthCheckSeverity } from './types.js';
+import type { DatabaseManager } from '../services/database-manager.js';
+import type { VectorOperationsService } from '../services/vector-operations.js';
 
 export const DEFAULT_COVERAGE_THRESHOLD = 0.95;
-export const DEGRADED_COVERAGE_THRESHOLD = 0.50;
+export const DEGRADED_COVERAGE_THRESHOLD = 0.5;
 
 export interface CoverageStatsProvider {
   /** Returns the number of stored embeddings. */
   getTotalVectors(): number;
   /** Returns the number of patterns in the catalog. */
   getPatternCount(): number;
+}
+
+/**
+ * The coverage provider for a real database and vector store (SPEC FR-5): one implementation for
+ * the server's fallback wiring and the DI container. A failed count throws, so `check()` reports
+ * UNHEALTHY with the cause instead of computing coverage against a made-up 0.
+ */
+export function createDatabaseCoverageProvider(
+  db: Pick<DatabaseManager, 'query'>,
+  vectorOps: Pick<VectorOperationsService, 'getStats'>
+): CoverageStatsProvider {
+  return {
+    getTotalVectors: () => vectorOps.getStats().totalVectors,
+    getPatternCount: () => {
+      const rows = db.query<{ c: number }>('SELECT COUNT(*) AS c FROM patterns');
+      return rows[0]?.c ?? 0;
+    },
+  };
 }
 
 export interface EmbeddingCoverageCheckOptions {
@@ -53,7 +73,8 @@ export class EmbeddingCoverageHealthCheck implements HealthCheck {
     try {
       const totalVectors = this.statsProvider.getTotalVectors();
       const patternCount = this.statsProvider.getPatternCount();
-      const coverageRatio = patternCount > 0 ? totalVectors / patternCount : (totalVectors === 0 ? 1 : 0);
+      const coverageRatio =
+        patternCount > 0 ? totalVectors / patternCount : totalVectors === 0 ? 1 : 0;
 
       let status: HealthStatus;
       let severity: HealthCheckSeverity;
@@ -70,9 +91,10 @@ export class EmbeddingCoverageHealthCheck implements HealthCheck {
       } else {
         status = HealthStatus.UNHEALTHY;
         severity = HealthCheckSeverity.HIGH;
-        message = totalVectors === 0
-          ? `Embedding store is EMPTY while ${patternCount} patterns exist (semantic search is non-functional)`
-          : `Embedding coverage critical: ${totalVectors}/${patternCount} (${(coverageRatio * 100).toFixed(1)}%) < ${(this.degradedThreshold * 100).toFixed(0)}%`;
+        message =
+          totalVectors === 0
+            ? `Embedding store is EMPTY while ${patternCount} patterns exist (semantic search is non-functional)`
+            : `Embedding coverage critical: ${totalVectors}/${patternCount} (${(coverageRatio * 100).toFixed(1)}%) < ${(this.degradedThreshold * 100).toFixed(0)}%`;
       }
 
       return {
