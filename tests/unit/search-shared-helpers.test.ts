@@ -6,7 +6,11 @@
 import { describe, expect, it } from 'vitest';
 import { toSemanticMatch } from '../../src/handlers/semantic-search-handler.js';
 import { buildKeywordReasons } from '../../src/handlers/keyword-search-handler.js';
-import { blendScores, mergeHybridMatches } from '../../src/handlers/hybrid-search-combiner.js';
+import {
+  blendScores,
+  DynamicAlphaTuner,
+  mergeHybridMatches,
+} from '../../src/handlers/hybrid-search-combiner.js';
 import { createPatternMatcher } from '../../src/services/pattern-matcher.js';
 import type { DatabaseManager } from '../../src/services/database-manager.js';
 import type { VectorOperationsService } from '../../src/services/vector-operations.js';
@@ -129,4 +133,74 @@ describe('hybrid merge keeps each caller its keyword scale (BR-14)', () => {
     expect(merged.map(m => m.pattern.id)).toEqual(['q', 'p']);
     expect(merged[1].metadata).toEqual({ semanticScore: 0.5, keywordScore: 0.6, finalScore: 0.55 });
   });
+});
+
+/**
+ * BR-14 weights: the config's semanticWeight/keywordWeight scale each source when hybrid search is
+ * off; with hybrid on, the DynamicAlphaTuner's alphas are used for scaling and the merge. The
+ * tuner always returns numeric alphas, so the pre-merge `?? config` fallback was unreachable and
+ * dropping it changed no behaviour.
+ */
+describe('PatternMatcher weights (BR-14)', () => {
+  const pattern = { id: 'p', name: 'P', category: 'C', description: 'd', tags: [] };
+  const fresh = (matchType: 'semantic' | 'keyword', confidence: number): MatchResult => ({
+    pattern,
+    confidence,
+    matchType,
+    reasons: [matchType],
+    metadata:
+      matchType === 'semantic'
+        ? { semanticScore: confidence, finalScore: confidence }
+        : { keywordScore: confidence, finalScore: confidence },
+  });
+  type Internals = {
+    semanticSearch(): Promise<MatchResult[]>;
+    keywordSearch(): Promise<MatchResult[]>;
+    combineMatches(matches: MatchResult[], alpha: DynamicAlphaResult): MatchResult[];
+    performMatching(request: { id: string; query: string }): Promise<MatchResult[]>;
+  };
+  const build = (config: Record<string, unknown>) => {
+    const matcher = createPatternMatcher({} as DatabaseManager, {} as VectorOperationsService, {
+      useSemanticSearch: true,
+      useKeywordSearch: true,
+      ...config,
+    });
+    const internals = matcher as unknown as Internals;
+    internals.semanticSearch = () => Promise.resolve([fresh('semantic', 1)]);
+    internals.keywordSearch = () => Promise.resolve([fresh('keyword', 1)]);
+    return internals;
+  };
+
+  it('scales each source by the configured weights when hybrid search is off', async () => {
+    const internals = build({ useHybridSearch: false, semanticWeight: 0.9, keywordWeight: 0.1 });
+    const matches = await internals.performMatching({ id: 'r', query: 'observer' });
+    expect(matches.map(m => [m.matchType, m.confidence])).toEqual([
+      ['semantic', 0.9],
+      ['keyword', 0.1],
+    ]);
+  });
+
+  it('uses the tuner alphas, not the config weights, when hybrid search is on', async () => {
+    const internals = build({ useHybridSearch: true, semanticWeight: 0.9, keywordWeight: 0.1 });
+    let seen: DynamicAlphaResult | undefined;
+    const original = internals.combineMatches.bind(internals);
+    internals.combineMatches = (matches, alpha) => {
+      seen = alpha;
+      return original(matches, alpha);
+    };
+    await internals.performMatching({ id: 'r', query: 'observer' });
+    expect(seen).toBeDefined();
+    expect(seen?.semanticAlpha).not.toBe(0.9);
+    expect(seen?.semanticAlpha).toBeGreaterThan(0);
+    expect(seen?.keywordAlpha).toBeGreaterThan(0);
+  });
+
+  it.each(['', '   ', 'x'.repeat(2000), 'observer pattern'])(
+    'the tuner returns finite alphas for %#',
+    query => {
+      const alpha = new DynamicAlphaTuner(0.2).calculateAlpha(query);
+      expect(Number.isFinite(alpha.semanticAlpha)).toBe(true);
+      expect(Number.isFinite(alpha.keywordAlpha)).toBe(true);
+    }
+  );
 });

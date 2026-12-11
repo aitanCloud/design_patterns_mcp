@@ -94,7 +94,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   combiner). Each caller passes its own keyword-score normalisation to `mergeHybridMatches`
   (the handler's scores are already in [0, 1]; PatternMatcher's raw score is divided by 10),
   so neither ranking changes. Pinned by `tests/unit/search-shared-helpers.test.ts`, including
-  PatternMatcher's own scale (a raw keyword score of 6 blends as 0.6).
+  PatternMatcher's own scale (a raw keyword score of 6 blends as 0.6). PatternMatcher's weights:
+  with `useHybridSearch` off, the config's `semanticWeight` / `keywordWeight` scale each source;
+  with it on, the tuner's alphas scale and merge them (the tuner always returns finite alphas, so
+  master's `?? config` fallback in the merge was unreachable). Pinned in the same file.
 - **BR-15** Every process resolves its paths the same way. The database is `DATABASE_PATH` when
   set and non-empty (whitespace trimmed), else `<package root>/data/design-patterns.db`
   (`resolveDatabasePathFromEnv`); the catalog is `<package root>/data/patterns`. This holds for
@@ -278,3 +281,5 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
     marked not wired; README feature/test-count claims corrected; BR-15 server trims
     `DATABASE_PATH` like the bins; BR-16 parser moved to `src/utils/`, unknown layouts logged
     by the checker; BR-14 PatternMatcher scale pinned.
+  - Supervisor review: BR-14 PatternMatcher weight rule pinned (config weights when hybrid is off,
+    tuner alphas when on); BR-15 CLI test asserts the seeded database holds patterns.

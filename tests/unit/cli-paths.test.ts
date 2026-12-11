@@ -5,9 +5,10 @@
  * installed bin runs from anywhere. Runs the compiled CLIs (built by the global setup).
  */
 import { spawnSync } from 'child_process';
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import os from 'os';
 import path from 'path';
+import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const projectRoot = path.resolve(import.meta.dirname, '..', '..');
@@ -37,7 +38,7 @@ describe('CLI path resolution (BR-15)', () => {
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  it('migrate and seed write DATABASE_PATH from any cwd, reading the packaged catalog', () => {
+  it('migrate and seed write DATABASE_PATH from any cwd, reading the packaged catalog', async () => {
     const target = path.join(workDir, 'custom.db');
 
     const migrate = runCli('migrate', [], workDir, { DATABASE_PATH: target });
@@ -48,8 +49,16 @@ describe('CLI path resolution (BR-15)', () => {
     expect(existsSync(target)).toBe(true);
     // Nothing is created relative to the cwd.
     expect(existsSync(path.join(workDir, 'data'))).toBe(false);
-    // The packaged catalog was found: the seed log reports the pattern total.
-    expect(`${seed.stdout}${seed.stderr}`).not.toMatch(/Seeded 0 patterns/);
+    // The packaged catalog was found: the seeded database holds patterns (a positive check; the
+    // CLI logs at LOG_LEVEL=error, so its summary line is not printed).
+    const SQL = await initSqlJs();
+    const db = new SQL.Database(readFileSync(target));
+    try {
+      const [{ values }] = db.exec('SELECT COUNT(*) FROM patterns');
+      expect(Number(values[0][0])).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
   }, 240_000);
 
   it('integrity-check --schema validates the packaged catalog from any cwd', () => {
