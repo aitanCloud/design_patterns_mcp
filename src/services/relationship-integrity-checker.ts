@@ -8,7 +8,7 @@ import { DatabaseManager } from '../services/database-manager.js';
 import { logger } from '../services/logger.js';
 import { isObject } from '../utils/type-guards.js';
 import { resolvePatternsPath } from '../core/path-resolver.js';
-import { extractPatternEntries } from './pattern-seeder.js';
+import { extractPatternEntries } from '../utils/pattern-schema-validation.js';
 
 interface FileRelationship {
   target_pattern_id?: string;
@@ -29,8 +29,9 @@ function isFilePattern(value: unknown): value is FilePattern {
   return isObject(value) && typeof value.id === 'string';
 }
 
-function extractPatternsFromFile(parsed: unknown): FilePattern[] {
-  return (extractPatternEntries(parsed) ?? []).filter(isFilePattern);
+/** The patterns of one parsed catalog file; null when its layout is not one of BR-16's. */
+function extractPatternsFromFile(parsed: unknown): FilePattern[] | null {
+  return extractPatternEntries(parsed)?.filter(isFilePattern) ?? null;
 }
 
 export interface IntegrityCheckResult {
@@ -176,8 +177,11 @@ export class RelationshipIntegrityChecker {
 
     for (const file of patternFiles) {
       const content = fs.readFileSync(file, 'utf-8');
-      const parsed: unknown = JSON.parse(content);
-      const patterns = extractPatternsFromFile(parsed);
+      const patterns = extractPatternsFromFile(JSON.parse(content) as unknown);
+      if (!patterns) {
+        logger.warn('integrity-checker', `Skipping pattern file with unrecognised layout: ${file}`);
+        continue;
+      }
       const patternIdsInFile = new Set(patterns.map(pattern => pattern.id));
 
       for (const pattern of patterns) {
@@ -231,8 +235,15 @@ export class RelationshipIntegrityChecker {
     for (const file of files) {
       try {
         const content = fs.readFileSync(path.join(this.patternsPath, file), 'utf-8');
-        const parsed: unknown = JSON.parse(content);
-        for (const pattern of extractPatternsFromFile(parsed)) {
+        const patterns = extractPatternsFromFile(JSON.parse(content) as unknown);
+        if (!patterns) {
+          logger.warn(
+            'integrity-checker',
+            `Skipping pattern file with unrecognised layout: ${file}`
+          );
+          continue;
+        }
+        for (const pattern of patterns) {
           map.set(pattern.id, file);
         }
       } catch (error) {

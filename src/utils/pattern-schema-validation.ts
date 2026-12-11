@@ -2,6 +2,22 @@
  * Pattern Schema Validation
  * Validates pattern JSON files against defined schema
  */
+import { isObject } from './type-guards.js';
+
+/**
+ * The pattern entries of one parsed catalog file, whatever its layout (SPEC BR-16):
+ *   1. array form (canonical): [{ ...pattern }, ...]
+ *   2. container form: { "patterns": [ ... ] }
+ *   3. single-object form: { id, name, ... }
+ * Returns null for anything else. Shared by the seeder and the integrity checker.
+ */
+export function extractPatternEntries(data: unknown): unknown[] | null {
+  if (Array.isArray(data)) return data as unknown[];
+  if (!isObject(data)) return null;
+  if (Array.isArray(data.patterns)) return data.patterns as unknown[];
+  if (typeof data.id === 'string') return [data];
+  return null;
+}
 
 /** A field value for a validation message: strings as-is, anything else as JSON. */
 function describeValue(value: unknown): string {

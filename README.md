@@ -2,7 +2,6 @@
 
 [![Version](https://img.shields.io/badge/version-0.7.2-blue.svg)](https://github.com/apolosan/design_patterns_mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Test Status](https://img.shields.io/badge/tests-654%20%7C%20100%25-brightgreen.svg)](#testing)
 [![Patterns](https://img.shields.io/badge/patterns-710-orange.svg)](#available-pattern-categories)
 [![Built for](https://img.shields.io/badge/built%20for-AI%20coding%20agents-8a2be2.svg)](<>)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.3-blue.svg)](https://www.typescriptlang.org/)
@@ -43,11 +42,10 @@ Configure in your MCP client (Claude Desktop, Cursor, etc.) and start discoverin
 | **Hybrid Search Engine** | Blended RAG combining semantic, keyword (BM25), and graph-augmented retrieval                                                        |
 | **710 Patterns**         | Comprehensive catalog across 90+ categories including **Feature Flag** / Feature Toggle for progressive delivery and experimentation |
 | **MCP Integration**      | Seamless integration with Claude, Cursor, and other MCP clients                                                                      |
-| **Multi-Level Caching**  | L1 in-memory + L3 SQLite cache with 95%+ hit rate                                                                                    |
 | **Event Bus System**     | Decoupled service communication via pub/sub                                                                                          |
 | **Telemetry & Health**   | Real-time performance metrics and system monitoring                                                                                  |
 | **SOLID Architecture**   | Clean, maintainable codebase following best practices                                                                                |
-| **Production Ready**     | 654 test cases across 77 test files with 100% pass rate (0 failures, 0 skips)                                                        |
+| **Production Ready**     | Self-contained test gate (`pnpm test`): unit, contract, integration and e2e suites                                                   |
 
 ## Available Pattern Categories
 
@@ -254,7 +252,7 @@ bun run typecheck    # TypeScript type checking
 
 ## Testing
 
-The project includes **654 test cases across 77 test files** with 100% pass rate (0 failures, 0 skips):
+`pnpm test` (or `bun run test`) is self-contained: it builds `dist/` and the pattern database when missing, then runs every suite:
 
 - **Contract Tests**: MCP protocol compliance validation
 - **Integration Tests**: Component interaction tests against live SQLite DB and embeddings
@@ -266,9 +264,9 @@ The project includes **654 test cases across 77 test files** with 100% pass rate
 bun run test
 
 # Run specific test suites
-bun run test:unit -- --grep "PatternService"
-bun run test:integration -- --grep "database"
-bun run test:performance -- --timeout 30000
+npx vitest run tests/unit
+npx vitest run tests/integration -t "database"
+npx vitest run tests/performance
 ```
 
 ## Architecture Patterns
@@ -354,6 +352,6 @@ MIT License - see [LICENSE](LICENSE) for details.
 **Version**: 0.7.2
 **Last Updated**: August 2026
 **Patterns**: 710 JSON definitions (highlight: **Feature Flag** / Feature Toggle)
-**Tests**: 654 test cases | 100% pass rate (0 failures, 0 skips)
+**Tests**: `pnpm test` (unit, contract, integration, performance, e2e)
 
 **See also:** the latest adversarial quality assurance report (16 findings: 1 critical, 9 high-priority, 6 minor). Findings cover search pipeline correctness, configuration drift, transport security, and documentation sync.

@@ -1,13 +1,7 @@
 # SPEC — design-patterns-mcp
 
 Engineering standards: this spec inherits `~/.claude/lib/standards/ENGINEERING-STANDARDS.md`
-(ES-1..ES-99); departures are listed under `- OPEN QUESTION: five documented settings have no effect. `CACHE_MAX_SIZE`and`CACHE_TTL`are
-  never read;`ENABLE_GRAPH_AUGMENTATION`, `EMBEDDING_COMPRESSION`and`ENABLE_MULTI_LEVEL_CACHE`  are parsed by`MCPServerConfigBuilder` into config fields that nothing consumes. The
-  multi-level cache (`src/services/multi-level-cache.ts`, with optional Redis via `REDIS_*`) is
-registered in the container and never resolved, so no request path uses it. Should these be
-wired in or removed? Until decided the docs mark them "Not wired".
-
-## Standards exceptions`.
+(ES-1..ES-99); departures are listed under `## Standards exceptions`.
 
 Written 2026-12-04 from the code, README.md, QUICKSTART.md and CHANGELOG.md (task
 UPG-2026120405a3). Upstream project: `apolosan/design_patterns_mcp` (MIT); this checkout is the
@@ -99,21 +93,25 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   `buildKeywordReasons` (keyword handler) and `mergeHybridMatches` / `blendScores` (hybrid
   combiner). Each caller passes its own keyword-score normalisation to `mergeHybridMatches`
   (the handler's scores are already in [0, 1]; PatternMatcher's raw score is divided by 10),
-  so neither ranking changes. Pinned by `tests/unit/search-shared-helpers.test.ts`.
+  so neither ranking changes. Pinned by `tests/unit/search-shared-helpers.test.ts`, including
+  PatternMatcher's own scale (a raw keyword score of 6 blends as 0.6).
 - **BR-15** Every process resolves its paths the same way. The database is `DATABASE_PATH` when
   set and non-empty (whitespace trimmed), else `<package root>/data/design-patterns.db`
   (`resolveDatabasePathFromEnv`); the catalog is `<package root>/data/patterns`. This holds for
-  the server and for every CLI bin (`migrate`, `seed`, `generate-embeddings`,
-  `setup-relationships`, `integrity-check`), which before ignored `DATABASE_PATH` and used
-  `./data/...` of the cwd, so a globally installed bin built or checked the wrong database.
+  the server (`MCPServerConfigBuilder.fromEnvironment`) and for every CLI bin (`migrate`, `seed`,
+  `generate-embeddings`, `setup-relationships`, `integrity-check`). Before, the bins ignored
+  `DATABASE_PATH` and used `./data/...` of the cwd, so a globally installed bin built or checked
+  the wrong database, and the server used the value untrimmed, so `"/srv/dp.db "` opened a
+  different file from the one the bins built.
   Pinned by `tests/unit/cli-paths.test.ts` (runs the compiled bins from a foreign cwd) and
   `tests/unit/path-resolver.test.ts`.
 - **BR-16** A catalog file is one of three layouts: a JSON array of patterns (canonical), a
   `{ "patterns": [...] }` container, or a single pattern object. One parser,
-  `extractPatternEntries` (`src/services/pattern-seeder.ts`), serves the seeder and the
+  `extractPatternEntries` (`src/utils/pattern-schema-validation.ts`), serves the seeder and the
   relationship integrity checker. The checker had its own copy without the array layout, so
   it never matched a real catalog file and labelled every broken reference `Unknown`. A file
-  it cannot read or parse, or a missing catalog directory, is logged as a warning naming it;
+  it cannot read or parse, one whose JSON has no known layout, or a missing catalog directory,
+  is logged as a warning naming it (the seeder warns for an unknown layout too);
   the labels degrade to `Unknown` and the check still runs. Pinned by
   `tests/unit/relationship-integrity-file-map.test.ts`.
 
@@ -158,11 +156,11 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 
 ## 7. External integrations and failure behaviour
 
-| Integration                                  | Used for                                     | Failure behaviour                                                    |
-| -------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
-| Hugging Face hub via `@xenova/transformers`  | downloading the embedding model on first use | load failure logged (BR-10); fall back to Ollama / simple-hash       |
-| Ollama (`http://localhost:11434`)            | optional embeddings                          | timeout + bounded retry (BR-7), validated body (BR-8), then fallback |
-| Redis (optional, `ENABLE_MULTI_LEVEL_CACHE`) | L3 cache                                     | ASSUMPTION: optional; unavailable Redis degrades to in-process cache |
+| Integration                                 | Used for                                     | Failure behaviour                                                                        |
+| ------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Hugging Face hub via `@xenova/transformers` | downloading the embedding model on first use | load failure logged (BR-10); fall back to Ollama / simple-hash                           |
+| Ollama (`http://localhost:11434`)           | optional embeddings                          | timeout + bounded retry (BR-7), validated body (BR-8), then fallback                     |
+| Redis (`REDIS_*`)                           | L2 of the multi-level cache                  | Not wired: no request path uses the multi-level cache (§11), so Redis is never contacted |
 
 ## 8. Edge cases and error handling
 
@@ -225,6 +223,13 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   the client's signal). The MCP spec has the client close stdin and then send SIGTERM, so this is
   compliant, but exiting on EOF would be friendlier to clients that only close the pipe.
 
+- OPEN QUESTION: five documented settings have no effect. `CACHE_MAX_SIZE` and `CACHE_TTL` are
+  never read; `ENABLE_GRAPH_AUGMENTATION`, `EMBEDDING_COMPRESSION` and `ENABLE_MULTI_LEVEL_CACHE`
+  are parsed by `MCPServerConfigBuilder` into config fields that nothing consumes. The
+  multi-level cache (`src/services/multi-level-cache.ts`, with optional Redis via `REDIS_*`) is
+  registered in the container and never resolved, so no request path uses it. Should these be
+  wired in or removed? Until decided the docs mark them "Not wired".
+
 ## Standards exceptions
 
 - ES-1: the README names the upstream public GitHub repo; it is an open-source project and names
@@ -269,3 +274,7 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
     integrity checker reads every catalog layout and logs skipped files.
   - `16ee9fc` FR-3: malformed examples are logged and skipped entry by entry.
   - `d4df5af` §10, §11: README/QUICKSTART env tables corrected; the no-op settings recorded.
+  - Review fixes (D11): SPEC header restored and the §11 question moved into §11; §7 Redis row
+    marked not wired; README feature/test-count claims corrected; BR-15 server trims
+    `DATABASE_PATH` like the bins; BR-16 parser moved to `src/utils/`, unknown layouts logged
+    by the checker; BR-14 PatternMatcher scale pinned.

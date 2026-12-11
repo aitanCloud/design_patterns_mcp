@@ -6,7 +6,7 @@ import { DatabaseManager } from './database-manager.js';
 import { Pattern } from '../models/pattern.js';
 import { logger } from './logger.js';
 import { isObject } from '../utils/type-guards.js';
-import { validatePattern } from '../utils/pattern-schema-validation.js';
+import { extractPatternEntries, validatePattern } from '../utils/pattern-schema-validation.js';
 import fs from 'fs';
 import path from 'path';
 import { resolvePatternsPath } from '../core/path-resolver.js';
@@ -33,21 +33,6 @@ interface RawImplementation {
   code?: string;
   explanation?: string;
   dependencies?: string[];
-}
-
-/**
- * The pattern entries of one parsed catalog file, whatever its layout (SPEC BR-16):
- *   1. array form (canonical): [{ ...pattern }, ...]
- *   2. container form: { "patterns": [ ... ] }
- *   3. single-object form: { id, name, ... }
- * Returns null for anything else. Shared by the seeder and the integrity checker.
- */
-export function extractPatternEntries(data: unknown): unknown[] | null {
-  if (Array.isArray(data)) return data as unknown[];
-  if (!isObject(data)) return null;
-  if (Array.isArray(data.patterns)) return data.patterns as unknown[];
-  if (typeof data.id === 'string') return [data];
-  return null;
 }
 
 export class PatternSeeder {

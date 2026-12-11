@@ -6,7 +6,11 @@
 import { describe, expect, it } from 'vitest';
 import { toSemanticMatch } from '../../src/handlers/semantic-search-handler.js';
 import { buildKeywordReasons } from '../../src/handlers/keyword-search-handler.js';
-import { blendScores } from '../../src/handlers/hybrid-search-combiner.js';
+import { blendScores, mergeHybridMatches } from '../../src/handlers/hybrid-search-combiner.js';
+import { createPatternMatcher } from '../../src/services/pattern-matcher.js';
+import type { DatabaseManager } from '../../src/services/database-manager.js';
+import type { VectorOperationsService } from '../../src/services/vector-operations.js';
+import type { DynamicAlphaResult, MatchResult } from '../../src/types/search-types.js';
 
 describe('toSemanticMatch (BR-14)', () => {
   it('maps a vector search result to a semantic match', () => {
@@ -82,5 +86,47 @@ describe('blendScores (BR-14)', () => {
   it('clamps to [0, 1] (BR-3)', () => {
     expect(blendScores(1.7, 0, 0.5, 0.5)).toBe(1);
     expect(blendScores(-0.2, -0.5, 0.5, 0.5)).toBe(0);
+  });
+});
+
+describe('hybrid merge keeps each caller its keyword scale (BR-14)', () => {
+  // PatternMatcher stores the raw keyword score (0..~20) and divides it by 10; the hybrid
+  // handler's scores are already in [0, 1]. Swapping the normalisers would rank a raw 6 as 0.99.
+  const pattern = { id: 'p', name: 'P', category: 'C', description: 'D' };
+  const semantic: MatchResult = {
+    pattern,
+    confidence: 0.5,
+    matchType: 'semantic',
+    reasons: ['s'],
+    metadata: { semanticScore: 0.5, finalScore: 0.5 },
+  };
+  const keyword: MatchResult = {
+    pattern,
+    confidence: 0.6,
+    matchType: 'keyword',
+    reasons: ['k'],
+    metadata: { keywordScore: 6, finalScore: 0.6 },
+  };
+
+  it('PatternMatcher normalises a raw keyword score of 6 to 0.6 before blending', () => {
+    const matcher = createPatternMatcher({} as DatabaseManager, {} as VectorOperationsService);
+    const internals = matcher as unknown as {
+      combineMatches(matches: MatchResult[], alpha: DynamicAlphaResult): MatchResult[];
+    };
+    const alpha = { semanticAlpha: 0.7, keywordAlpha: 0.3 } as DynamicAlphaResult;
+
+    const [merged] = internals.combineMatches.call(matcher, [semantic, keyword], alpha);
+
+    expect(merged.metadata.keywordScore).toBeCloseTo(0.6, 10);
+    expect(merged.confidence).toBeCloseTo(0.7 * 0.5 + 0.3 * 0.6, 10);
+    expect(merged.matchType).toBe('hybrid');
+    expect(merged.reasons).toEqual(['s', 'k']);
+  });
+
+  it('mergeHybridMatches gives one match per pattern in first-seen order', () => {
+    const first = { ...semantic, pattern: { ...pattern, id: 'q' } };
+    const merged = mergeHybridMatches([first, semantic, keyword], 0.5, 0.5, raw => raw / 10);
+    expect(merged.map(m => m.pattern.id)).toEqual(['q', 'p']);
+    expect(merged[1].metadata).toEqual({ semanticScore: 0.5, keywordScore: 0.6, finalScore: 0.55 });
   });
 });

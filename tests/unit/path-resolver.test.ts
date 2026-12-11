@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MCPServerConfigBuilder } from '../../src/core/config-builder.js';
 import {
   resolveDatabasePath,
   resolveDatabasePathFromEnv,
@@ -45,5 +46,23 @@ describe('path-resolver', () => {
     expect(resolveDatabasePathFromEnv({}, url)).toBe(packaged);
     expect(resolveDatabasePathFromEnv({ DATABASE_PATH: '' }, url)).toBe(packaged);
     expect(resolveDatabasePathFromEnv({ DATABASE_PATH: '   ' }, url)).toBe(packaged);
+  });
+});
+
+describe('server config uses the same DATABASE_PATH rule as the CLIs (BR-15)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('trims DATABASE_PATH, as the CLI bins do', () => {
+    vi.stubEnv('DATABASE_PATH', ' /srv/dp.db ');
+    expect(MCPServerConfigBuilder.fromEnvironment().build().databasePath).toBe('/srv/dp.db');
+  });
+
+  it('treats a blank DATABASE_PATH as unset', () => {
+    vi.stubEnv('DATABASE_PATH', '   ');
+    expect(MCPServerConfigBuilder.fromEnvironment().build().databasePath).toBe(
+      resolveDatabasePathFromEnv({})
+    );
   });
 });

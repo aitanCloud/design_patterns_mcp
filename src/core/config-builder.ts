@@ -3,7 +3,7 @@
  * Provides fluent interface with validation and sensible defaults
  */
 
-import { resolveDatabasePath } from './path-resolver.js';
+import { resolveDatabasePath, resolveDatabasePathFromEnv } from './path-resolver.js';
 
 export interface MCPServerConfig {
   databasePath: string;
@@ -280,11 +280,8 @@ export class MCPServerConfigBuilder {
   static fromEnvironment(): MCPServerConfigBuilder {
     const builder = new MCPServerConfigBuilder();
 
-    // Database path
-    const dbPath = process.env.DATABASE_PATH;
-    if (dbPath) {
-      builder.withDatabasePath(dbPath);
-    }
+    // Database path: the same rule as the CLI bins (SPEC BR-15).
+    builder.withDatabasePath(resolveDatabasePathFromEnv(process.env, import.meta.url));
 
     // Log level
     const logLevel = process.env.LOG_LEVEL as 'debug' | 'info' | 'warn' | 'error';

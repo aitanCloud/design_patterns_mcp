@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RelationshipIntegrityChecker } from '../../src/services/relationship-integrity-checker.js';
 import { DatabaseManager } from '../../src/services/database-manager.js';
 import { logger } from '../../src/services/logger.js';
-import { extractPatternEntries } from '../../src/services/pattern-seeder.js';
+import { extractPatternEntries } from '../../src/utils/pattern-schema-validation.js';
 
 async function dbWithBrokenReference(): Promise<DatabaseManager> {
   const db = new DatabaseManager({ filename: ':memory:' });
@@ -89,6 +89,12 @@ describe('RelationshipIntegrityChecker file map (BR-15)', () => {
       result.brokenReferences.map(ref => [ref.sourcePatternId, ref.fileName])
     );
     expect(bySource).toEqual({ observer: 'array.json', a: 'container.json', s: 'single.json' });
+  });
+
+  it('logs a catalog file whose JSON has no known layout, as the seeder does', async () => {
+    writeFileSync(path.join(workDir, 'odd.json'), JSON.stringify({ name: 'no id' }));
+    await new RelationshipIntegrityChecker(db, workDir).checkIntegrity();
+    expect(warnSpy).toHaveBeenCalledWith('integrity-checker', expect.stringContaining('odd.json'));
   });
 
   it('logs a missing catalog directory instead of returning an empty map silently', async () => {
