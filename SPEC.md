@@ -292,3 +292,5 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     reverted -> `Tests 2 passed (2)`, rc=0. BR-14 mutation: `if (this.config.useHybridSearch)` ->
     `if (true)` in `performMatching` -> `Tests 1 failed | 14 passed (15)`; reverted -> 15 passed.
     Gate: `pnpm test` rc=0, 93 files / 756 tests passed; eslint 0; tsc 0.
+    Foreground reviewer re-review at `9a0dd9a`: both CLI breaks reproduced RED then GREEN, no
+    findings, `VERDICT: APPROVE`.
