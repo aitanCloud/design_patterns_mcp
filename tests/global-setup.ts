@@ -34,7 +34,9 @@ export function runStep(label: string, command: string, args: string[]): void {
     cwd: projectRoot,
     encoding: 'utf8',
     timeout: STEP_TIMEOUT_MS,
-    env: { ...process.env, LOG_LEVEL: 'error' },
+    // DATABASE_PATH is pinned: the CLIs honour it (SPEC BR-15), and a developer's own value
+    // must not send the test database somewhere else.
+    env: { ...process.env, LOG_LEVEL: 'error', DATABASE_PATH: databasePath },
   });
   if (result.error) {
     throw new Error(`[global-setup] ${label} could not run: ${result.error.message}`);

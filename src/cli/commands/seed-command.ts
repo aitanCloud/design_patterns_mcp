@@ -8,6 +8,7 @@ import { getDatabaseManager } from '../../services/database-manager.js';
 import { getPatternStorageService } from '../../services/pattern-storage.js';
 import { PatternSeeder } from '../../services/pattern-seeder.js';
 import { logger } from '../../services/logger.js';
+import { resolvePatternsPath } from '../../core/path-resolver.js';
 
 export class SeedCommand extends BaseCLICommand {
   readonly name = 'seed';
@@ -19,7 +20,7 @@ export class SeedCommand extends BaseCLICommand {
 
     // Configuration for seeding
     const seederConfig = {
-      patternsPath: './data/patterns',
+      patternsPath: resolvePatternsPath(import.meta.url),
       batchSize: 50,
       skipExisting: true,
     };
@@ -30,7 +31,10 @@ export class SeedCommand extends BaseCLICommand {
 
     // Seed all patterns and relationships
     const result = await patternSeeder.seedAll();
-    logger.info('seed', `Seeded ${result.totalPatterns} patterns, ${result.totalImplementations} implementations, and ${result.totalRelationships} relationships`);
+    logger.info(
+      'seed',
+      `Seeded ${result.totalPatterns} patterns, ${result.totalImplementations} implementations, and ${result.totalRelationships} relationships`
+    );
 
     // Log seeding results
     logger.info('seed', 'Database Statistics:');

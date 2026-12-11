@@ -13,17 +13,7 @@ class SetupRelationshipsCommand extends BaseCLICommand {
   readonly name = 'setup-relationships';
   readonly description = 'Builds pattern relationship graph from embeddings';
 
-  protected getDbConfig() {
-    return {
-      filename: './data/design-patterns.db',
-      options: {
-        readonly: false,
-        fileMustExist: true,
-        timeout: 5000,
-        verbose: (message: string) => logger.debug('setup-relationships', message),
-      },
-    };
-  }
+  protected readonly requiresExistingDatabase = true;
 
   protected async run(_args?: string[]): Promise<void> {
     const dbManager = getDatabaseManager();
@@ -61,7 +51,7 @@ class SetupRelationshipsCommand extends BaseCLICommand {
 }
 
 const command = new SetupRelationshipsCommand();
-command.execute().catch((error) => {
+command.execute().catch(error => {
   console.error('Relationship setup failed:', error);
   process.exit(1);
 });

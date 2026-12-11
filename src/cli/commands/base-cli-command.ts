@@ -3,8 +3,12 @@
  * Provides standardized database initialization, error handling, and logging
  */
 
-import { initializeDatabaseManager, closeDatabaseManager } from '../../services/database-manager.js';
+import {
+  initializeDatabaseManager,
+  closeDatabaseManager,
+} from '../../services/database-manager.js';
 import { logger } from '../../services/logger.js';
+import { resolveDatabasePathFromEnv } from '../../core/path-resolver.js';
 import type { CLICommand, DBConfig } from './cli-command.js';
 
 export abstract class BaseCLICommand implements CLICommand {
@@ -12,15 +16,22 @@ export abstract class BaseCLICommand implements CLICommand {
   readonly description?: string;
 
   /**
-   * Override to provide database configuration for this command
-   * Return undefined if command doesn't require database access
+   * True for commands that need a database an earlier step built (they must not create an
+   * empty one). Override in subclasses.
+   */
+  protected readonly requiresExistingDatabase: boolean = false;
+
+  /**
+   * Database configuration for this command. The path follows SPEC BR-15 (`DATABASE_PATH`, else
+   * the package's `data/design-patterns.db`, never the cwd). Override to return undefined if the
+   * command doesn't need the database.
    */
   protected getDbConfig(): DBConfig | undefined {
     return {
-      filename: './data/design-patterns.db',
+      filename: resolveDatabasePathFromEnv(),
       options: {
         readonly: false,
-        fileMustExist: false,
+        fileMustExist: this.requiresExistingDatabase,
         timeout: 5000,
         verbose: (message: string) => logger.debug(this.name, message),
       },

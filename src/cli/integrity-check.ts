@@ -8,6 +8,7 @@ import { RelationshipIntegrityChecker } from '../services/relationship-integrity
 import { validatePatternFile, formatValidationResult } from '../utils/pattern-schema-validation.js';
 import fs from 'fs';
 import path from 'path';
+import { resolveDatabasePathFromEnv, resolvePatternsPath } from '../core/path-resolver.js';
 
 interface CLIOptions {
   fix: boolean;
@@ -19,7 +20,7 @@ interface CLIOptions {
 async function main(): Promise<void> {
   const options: CLIOptions = parseArguments();
 
-  const dbPath = process.env.DATABASE_PATH ?? './data/design-patterns.db';
+  const dbPath = resolveDatabasePathFromEnv();
   const db = new DatabaseManager({ filename: dbPath });
 
   try {
@@ -52,7 +53,7 @@ function runSchemaValidation(verbose: boolean): Promise<void> {
   console.log('Running schema validation...');
   console.log('');
 
-  const patternsPath = './data/patterns';
+  const patternsPath = resolvePatternsPath(import.meta.url);
   const files = fs.readdirSync(patternsPath).filter(f => f.endsWith('.json'));
 
   let totalErrors = 0;

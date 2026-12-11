@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   resolveDatabasePath,
+  resolveDatabasePathFromEnv,
   resolvePatternsPath,
   resolveProjectRoot,
 } from '../../src/core/path-resolver.js';
@@ -34,5 +35,15 @@ describe('path-resolver', () => {
         'file:///workspace/design_patterns_mcp/src/mcp-server.ts'
       )
     ).toBe('/custom/database.db');
+  });
+
+  it('resolveDatabasePathFromEnv uses DATABASE_PATH when set, else the package path (BR-15)', () => {
+    const url = 'file:///workspace/design_patterns_mcp/dist/cli/migrate.js';
+    const packaged = '/workspace/design_patterns_mcp/data/design-patterns.db';
+    expect(resolveDatabasePathFromEnv({ DATABASE_PATH: '/srv/dp.db' }, url)).toBe('/srv/dp.db');
+    expect(resolveDatabasePathFromEnv({ DATABASE_PATH: ' /srv/dp.db ' }, url)).toBe('/srv/dp.db');
+    expect(resolveDatabasePathFromEnv({}, url)).toBe(packaged);
+    expect(resolveDatabasePathFromEnv({ DATABASE_PATH: '' }, url)).toBe(packaged);
+    expect(resolveDatabasePathFromEnv({ DATABASE_PATH: '   ' }, url)).toBe(packaged);
   });
 });

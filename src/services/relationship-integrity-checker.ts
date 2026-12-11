@@ -7,6 +7,8 @@ import path from 'path';
 import { DatabaseManager } from '../services/database-manager.js';
 import { logger } from '../services/logger.js';
 import { isObject } from '../utils/type-guards.js';
+import { resolvePatternsPath } from '../core/path-resolver.js';
+import { extractPatternEntries } from './pattern-seeder.js';
 
 interface FileRelationship {
   target_pattern_id?: string;
@@ -28,15 +30,7 @@ function isFilePattern(value: unknown): value is FilePattern {
 }
 
 function extractPatternsFromFile(parsed: unknown): FilePattern[] {
-  if (!isObject(parsed)) {
-    return [];
-  }
-
-  if (Array.isArray(parsed.patterns)) {
-    return parsed.patterns.filter(isFilePattern);
-  }
-
-  return isFilePattern(parsed) ? [parsed] : [];
+  return (extractPatternEntries(parsed) ?? []).filter(isFilePattern);
 }
 
 export interface IntegrityCheckResult {
@@ -67,9 +61,15 @@ export interface DuplicateRelationship {
 
 export class RelationshipIntegrityChecker {
   private db: DatabaseManager;
+  private patternsPath: string;
 
-  constructor(db: DatabaseManager) {
+  /**
+   * @param patternsPath the catalog directory; defaults to the package's `data/patterns`
+   *   (SPEC BR-15), never the cwd's.
+   */
+  constructor(db: DatabaseManager, patternsPath: string = resolvePatternsPath(import.meta.url)) {
     this.db = db;
+    this.patternsPath = patternsPath;
   }
 
   checkIntegrity(): Promise<IntegrityCheckResult> {
@@ -214,24 +214,34 @@ export class RelationshipIntegrityChecker {
   private buildPatternFileMap(): Map<string, string> {
     const map = new Map<string, string>();
 
+    // The map only labels broken references with their file, so a failure here degrades the
+    // labels to 'Unknown' and is logged; it does not fail the integrity check.
+    let files: string[];
     try {
-      const files = fs.readdirSync('./data/patterns').filter(file => file.endsWith('.json'));
+      files = fs.readdirSync(this.patternsPath).filter(file => file.endsWith('.json'));
+    } catch (error) {
+      logger.warn(
+        'integrity-checker',
+        `Cannot read patterns directory ${this.patternsPath}; broken references will show file 'Unknown'`,
+        error instanceof Error ? error : new Error(String(error))
+      );
+      return map;
+    }
 
-      for (const file of files) {
-        try {
-          const content = fs.readFileSync(`./data/patterns/${file}`, 'utf-8');
-          const parsed: unknown = JSON.parse(content);
-          const patterns = extractPatternsFromFile(parsed);
-
-          for (const pattern of patterns) {
-            map.set(pattern.id, file);
-          }
-        } catch {
-          // Skip invalid files
+    for (const file of files) {
+      try {
+        const content = fs.readFileSync(path.join(this.patternsPath, file), 'utf-8');
+        const parsed: unknown = JSON.parse(content);
+        for (const pattern of extractPatternsFromFile(parsed)) {
+          map.set(pattern.id, file);
         }
+      } catch (error) {
+        logger.warn(
+          'integrity-checker',
+          `Skipping unreadable pattern file ${file}`,
+          error instanceof Error ? error : new Error(String(error))
+        );
       }
-    } catch {
-      // Directory doesn't exist or other error
     }
 
     return map;

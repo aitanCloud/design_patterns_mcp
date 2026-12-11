@@ -48,6 +48,19 @@ export function resolveDatabasePath(
   return databasePath ?? path.join(resolveRuntimeDataPath(moduleUrl), 'design-patterns.db');
 }
 
+/**
+ * The database path for a process (server or CLI, SPEC BR-15): `DATABASE_PATH` when set and
+ * non-empty, else `<package root>/data/design-patterns.db`. Never relative to the cwd unless
+ * the operator passed a relative `DATABASE_PATH`.
+ */
+export function resolveDatabasePathFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  moduleUrl: string = import.meta.url
+): string {
+  const fromEnv = env.DATABASE_PATH?.trim();
+  return resolveDatabasePath(fromEnv === '' ? undefined : fromEnv, moduleUrl);
+}
+
 export function resolveProjectPaths(
   moduleUrl: string = import.meta.url,
   databasePath?: string

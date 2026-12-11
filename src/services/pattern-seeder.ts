@@ -35,10 +35,19 @@ interface RawImplementation {
   dependencies?: string[];
 }
 
-interface PatternFileData {
-  patterns?: unknown[];
-  id?: string;
-  [key: string]: unknown;
+/**
+ * The pattern entries of one parsed catalog file, whatever its layout (SPEC BR-16):
+ *   1. array form (canonical): [{ ...pattern }, ...]
+ *   2. container form: { "patterns": [ ... ] }
+ *   3. single-object form: { id, name, ... }
+ * Returns null for anything else. Shared by the seeder and the integrity checker.
+ */
+export function extractPatternEntries(data: unknown): unknown[] | null {
+  if (Array.isArray(data)) return data as unknown[];
+  if (!isObject(data)) return null;
+  if (Array.isArray(data.patterns)) return data.patterns as unknown[];
+  if (typeof data.id === 'string') return [data];
+  return null;
 }
 
 export class PatternSeeder {
@@ -74,13 +83,11 @@ export class PatternSeeder {
       for (const file of patternFiles) {
         const loadedData = await this.loadPatternFile(file);
 
-        if (!this.isPatternFileData(loadedData)) {
+        const patternsList = extractPatternEntries(loadedData);
+        if (!patternsList) {
           logger.warn('pattern-seeder', `Skipping invalid pattern file: ${file}`);
           continue;
         }
-
-        const data = loadedData;
-        const patternsList = this.extractPatternsList(data);
 
         for (const pattern of patternsList) {
           if (!this.isValidPattern(pattern)) {
@@ -195,29 +202,6 @@ export class PatternSeeder {
   }
 
   /**
-   * Type guard for PatternFileData
-   */
-  private isPatternFileData(data: unknown): data is PatternFileData {
-    // Accept ALL three layouts used by the catalog over time:
-    //   1. Array form (canonical per integrity-check): [{ ...pattern }, ...]
-    //   2. Container form: { "patterns": [ ... ] }
-    //   3. Flat single-object form: { id, name, ... }
-    if (Array.isArray(data)) return true;
-    if (!isObject(data)) return false;
-
-    // Check if it has patterns array OR an id (single pattern)
-    if ('patterns' in data && Array.isArray(data.patterns)) {
-      return true;
-    }
-
-    if ('id' in data && typeof data.id === 'string') {
-      return true;
-    }
-
-    return false;
-  }
-
-  /**
    * Type guard for Pattern
    */
   private isValidPattern(data: unknown): data is Pattern {
@@ -236,31 +220,16 @@ export class PatternSeeder {
   }
 
   /**
-   * Normalize any accepted file layout into a flat list of pattern objects.
-   * Supports array form, container form ({patterns: [...]}) and flat single
-   * object form ({id, name, ...}) — makes seeding ROBUST regardless of the
-   * shape stored on disk.
-   */
-  private extractPatternsList(data: PatternFileData): unknown[] {
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data.patterns)) return data.patterns;
-    if (typeof data.id === 'string') return [data];
-    return [];
-  }
-
-  /**
    * Seed patterns from a specific file
    */
   async seedFromFile(filePath: string): Promise<SeederResult> {
     try {
       const loadedData = await this.loadPatternFile(filePath);
 
-      if (!this.isPatternFileData(loadedData)) {
+      const patternsList = extractPatternEntries(loadedData);
+      if (!patternsList) {
         throw new Error('Invalid pattern file structure');
       }
-
-      const data = loadedData;
-      const patternsList = this.extractPatternsList(data);
 
       // Filter valid patterns
       const patterns: Pattern[] = [];
@@ -424,7 +393,11 @@ export class PatternSeeder {
       this.db.execute(sql, params);
       return true;
     } catch (error) {
-      logger.error('pattern-seeder', `Failed to insert pattern ${pattern.id}`, error instanceof Error ? error : new Error(String(error)));
+      logger.error(
+        'pattern-seeder',
+        `Failed to insert pattern ${pattern.id}`,
+        error instanceof Error ? error : new Error(String(error))
+      );
       return false;
     }
   }
@@ -455,7 +428,11 @@ export class PatternSeeder {
       this.db.execute(sql, params);
       return true;
     } catch (error) {
-      logger.error('pattern-seeder', `Failed to insert implementation for pattern ${patternId}`, error instanceof Error ? error : new Error(String(error)));
+      logger.error(
+        'pattern-seeder',
+        `Failed to insert implementation for pattern ${patternId}`,
+        error instanceof Error ? error : new Error(String(error))
+      );
       return false;
     }
   }
@@ -573,7 +550,11 @@ export class PatternSeeder {
       this.db.execute(sql, params);
       return true;
     } catch (error) {
-      logger.error('pattern-seeder', `Failed to insert relationship for pattern ${sourcePatternId}`, error instanceof Error ? error : new Error(String(error)));
+      logger.error(
+        'pattern-seeder',
+        `Failed to insert relationship for pattern ${sourcePatternId}`,
+        error instanceof Error ? error : new Error(String(error))
+      );
       return false;
     }
   }
@@ -590,7 +571,11 @@ export class PatternSeeder {
 
       return files;
     } catch (error) {
-      logger.error('pattern-seeder', 'Failed to read pattern files', error instanceof Error ? error : new Error(String(error)));
+      logger.error(
+        'pattern-seeder',
+        'Failed to read pattern files',
+        error instanceof Error ? error : new Error(String(error))
+      );
       return [];
     }
   }
@@ -612,7 +597,11 @@ export class PatternSeeder {
 
       return parsed;
     } catch (error) {
-      logger.error('pattern-seeder', `Failed to load pattern file ${filePath}`, error instanceof Error ? error : new Error(String(error)));
+      logger.error(
+        'pattern-seeder',
+        `Failed to load pattern file ${filePath}`,
+        error instanceof Error ? error : new Error(String(error))
+      );
       throw error;
     }
   }

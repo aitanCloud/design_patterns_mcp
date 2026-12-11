@@ -12,18 +12,6 @@ export class MigrateCommand extends BaseCLICommand {
   readonly name = 'migrate';
   readonly description = 'Runs database schema migrations';
 
-  protected getDbConfig() {
-    return {
-      filename: './data/design-patterns.db',
-      options: {
-        readonly: false,
-        fileMustExist: false,
-        timeout: 5000,
-        verbose: (message: string) => logger.debug('migrate', message),
-      },
-    };
-  }
-
   protected async run(_args?: string[]): Promise<void> {
     const dbManager = getDatabaseManager();
 
@@ -47,6 +35,9 @@ export class MigrateCommand extends BaseCLICommand {
 
     // Get migration status
     const status = await migrationManager.getStatus();
-    logger.info('migrate', `Migration Status: ${status.executed} executed, ${status.pending} pending`);
+    logger.info(
+      'migrate',
+      `Migration Status: ${status.executed} executed, ${status.pending} pending`
+    );
   }
 }

@@ -13,17 +13,7 @@ export class GenerateEmbeddingsCommand extends BaseCLICommand {
   readonly name = 'generate-embeddings';
   readonly description = 'Generates embeddings for all patterns in the database';
 
-  protected getDbConfig() {
-    return {
-      filename: './data/design-patterns.db',
-      options: {
-        readonly: false,
-        fileMustExist: true,
-        timeout: 5000,
-        verbose: (message: string) => logger.debug('embeddings', message),
-      },
-    };
-  }
+  protected readonly requiresExistingDatabase = true;
 
   protected async run(_args?: string[]): Promise<void> {
     const dbManager = getDatabaseManager();
@@ -43,7 +33,10 @@ export class GenerateEmbeddingsCommand extends BaseCLICommand {
 
     // Get embedding statistics
     const stats = vectorOps.getStats();
-    logger.info('embeddings', `Embedding generation completed: ${stats.totalVectors} embeddings created`);
+    logger.info(
+      'embeddings',
+      `Embedding generation completed: ${stats.totalVectors} embeddings created`
+    );
 
     // Validate embeddings
     if (stats.totalVectors > 0) {
