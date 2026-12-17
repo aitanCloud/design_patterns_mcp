@@ -662,44 +662,40 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Graceful shutdown, run at most once (a client may close stdin and then send SIGTERM).
-  let shuttingDown = false;
-  const shutdown = async (signal: string) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    logger.info('main', `Received ${signal}, shutting down gracefully`);
-    try {
-      await server.stop();
-      process.exit(0);
-    } catch (error) {
-      logger.error('main', 'Error during shutdown', toError(error));
-      process.exit(1);
-    }
-  };
-
-  process.on('SIGINT', () => {
-    shutdown('SIGINT').catch((error: unknown) => {
-      logger.error('main', 'Error during SIGINT shutdown', toError(error));
-      process.exit(1);
-    });
-  });
-  process.on('SIGTERM', () => {
-    shutdown('SIGTERM').catch((error: unknown) => {
-      logger.error('main', 'Error during SIGTERM shutdown', toError(error));
-      process.exit(1);
-    });
-  });
+  const shutdown = createShutdownHandler(() => server.stop());
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
   // SPEC BR-18: in stdio mode the client closing stdin ends the session, so the server shuts
   // down the same way as on SIGTERM (database closed and written back) instead of lingering.
   if ((config.transportMode ?? 'stdio') !== 'http') {
-    process.stdin.once('end', () => {
-      shutdown('stdin EOF').catch((error: unknown) => {
-        logger.error('main', 'Error during stdin EOF shutdown', toError(error));
-        process.exit(1);
-      });
-    });
+    process.stdin.once('end', () => void shutdown('stdin EOF'));
   }
+}
+
+/**
+ * The graceful shutdown for signals and stdin EOF (SPEC BR-18). It runs `stop` at most once:
+ * a client may close stdin and then send SIGTERM while the first stop is still running. It exits
+ * 0 when `stop` resolves and 1 when it rejects, logging the cause. The returned promise never
+ * rejects, so callers may discard it.
+ */
+export function createShutdownHandler(
+  stop: () => Promise<void>,
+  exit: (code: number) => void = code => process.exit(code)
+): (trigger: string) => Promise<void> {
+  let shuttingDown = false;
+  return async (trigger: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try {
+      logger.info('main', `Received ${trigger}, shutting down gracefully`);
+      await stop();
+      exit(0);
+    } catch (error) {
+      logger.error('main', `Error during ${trigger} shutdown`, toError(error));
+      exit(1);
+    }
+  };
 }
 
 // Run if this is the main module (real paths: npm/npx start bins through a symlink, BR-18)

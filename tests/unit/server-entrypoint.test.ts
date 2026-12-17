@@ -12,8 +12,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSyn
 import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isMainModule } from '../../src/core/path-resolver.js';
+import { createShutdownHandler } from '../../src/mcp-server.js';
+import { logger } from '../../src/services/logger.js';
 
 const projectRoot = path.resolve(import.meta.dirname, '..', '..');
 const serverEntry = path.join(projectRoot, 'dist', 'mcp-server.js');
@@ -98,5 +100,40 @@ describe('compiled server entrypoint (BR-18)', () => {
     const link = path.join(dir, 'design-patterns-mcp');
     symlinkSync(serverEntry, link);
     expectCleanEofShutdown(runServer(link));
+  });
+});
+
+describe('createShutdownHandler (BR-18)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('stdin EOF then SIGTERM during the stop runs stop once and exits 0 once', async () => {
+    vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+    const stop = vi.fn(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+    const exit = vi.fn();
+    const shutdown = createShutdownHandler(stop, exit);
+
+    const first = shutdown('stdin EOF');
+    const second = shutdown('SIGTERM'); // arrives while the first stop is still running
+    await Promise.all([first, second]);
+
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(exit.mock.calls).toEqual([[0]]);
+  });
+
+  it('a failing stop is logged with its trigger and exits 1', async () => {
+    vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const exit = vi.fn();
+    const shutdown = createShutdownHandler(
+      () => Promise.reject(new Error('db write failed')),
+      exit
+    );
+
+    await shutdown('SIGINT');
+
+    expect(error).toHaveBeenCalledWith('main', 'Error during SIGINT shutdown', expect.any(Error));
+    expect(exit.mock.calls).toEqual([[1]]);
   });
 });

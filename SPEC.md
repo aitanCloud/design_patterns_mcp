@@ -132,7 +132,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   characters runs `main()`; before, it compared `import.meta.url` with `file://<argv[1]>` and
   such a launch exited 0 without starting. In stdio mode, stdin EOF runs the same graceful
   shutdown as SIGTERM (database closed and written back per BR-6, "Server stopped" logged) and
-  exits 0; the shutdown runs once even if a signal follows. Pinned by
+  exits 0. One handler, `createShutdownHandler` (`src/mcp-server.ts`), serves SIGINT, SIGTERM and
+  stdin EOF: it runs `stop` once even when a signal arrives while the first stop is running,
+  exits 0 on success and 1 on failure with the cause logged. Pinned by
   `tests/unit/server-entrypoint.test.ts`.
 - **BR-19** Every log line at or above the level is written to stderr when it is logged, in
   order. Both global loggers (`logger` in `src/services/logger.ts`, `structuredLogger` in
