@@ -141,7 +141,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   `src/utils/logger.ts`) take their level from `LOG_LEVEL`, and the container's logger from the
   config's `logLevel`, through one parser, `parseLogLevel` (`src/strategies/logging-strategy.ts`;
   case and whitespace ignored, unknown names fall back to INFO, or ERROR for the container as
-  before). Before, the two global loggers buffered debug/info/warn lines until 100 had piled up
+  before). `MCPServerConfigBuilder.fromEnvironment` reads `LOG_LEVEL` through the same parser
+  (`fatal` becomes `error`, the strictest config level), so `LOG_LEVEL=DEBUG` reaches every
+  logger (`tests/unit/config-log-level.test.ts`). Before, the two global loggers buffered debug/info/warn lines until 100 had piled up
   and never flushed at exit, so most warnings (skipped catalog files, malformed examples, model
   load failures) were lost, and both ignored `LOG_LEVEL`. Pinned by
   `tests/unit/logger-delivery.test.ts`.

@@ -4,6 +4,15 @@
  */
 
 import { resolveDatabasePath, resolveDatabasePathFromEnv } from './path-resolver.js';
+import { LogLevel, parseLogLevel } from '../strategies/logging-strategy.js';
+
+const CONFIG_LOG_LEVELS: Record<LogLevel, 'debug' | 'info' | 'warn' | 'error'> = {
+  [LogLevel.DEBUG]: 'debug',
+  [LogLevel.INFO]: 'info',
+  [LogLevel.WARN]: 'warn',
+  [LogLevel.ERROR]: 'error',
+  [LogLevel.FATAL]: 'error',
+};
 
 export interface MCPServerConfig {
   databasePath: string;
@@ -284,10 +293,8 @@ export class MCPServerConfigBuilder {
     builder.withDatabasePath(resolveDatabasePathFromEnv(process.env, import.meta.url));
 
     // Log level
-    const logLevel = process.env.LOG_LEVEL as 'debug' | 'info' | 'warn' | 'error';
-    if (logLevel && ['debug', 'info', 'warn', 'error'].includes(logLevel)) {
-      builder.withLogLevel(logLevel);
-    }
+    // Log level: the loggers' parser (SPEC BR-19); unknown -> info, fatal -> error.
+    builder.withLogLevel(CONFIG_LOG_LEVELS[parseLogLevel(process.env.LOG_LEVEL)]);
 
     // LLM
     if (process.env.ENABLE_LLM === 'true') {
