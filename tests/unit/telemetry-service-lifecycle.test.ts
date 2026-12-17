@@ -73,6 +73,31 @@ describe('TelemetryService lifecycle (BR-17)', () => {
     expect(error).toHaveBeenCalledWith('telemetry', 'Telemetry flush failed', expect.any(Error));
   });
 
+  it('a periodic flush logs only when events arrived since the last one', () => {
+    vi.useFakeTimers();
+    try {
+      const info = vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+      const flushes = () => info.mock.calls.filter(c => c[1] === 'Periodic telemetry flush').length;
+      const service = make();
+
+      vi.advanceTimersByTime(60_000);
+      expect(flushes()).toBe(0); // nothing recorded yet
+
+      service.recordCacheHit('k', true);
+      vi.advanceTimersByTime(60_000);
+      expect(flushes()).toBe(1);
+
+      vi.advanceTimersByTime(180_000); // idle: retained events are not new
+      expect(flushes()).toBe(1);
+
+      service.recordCacheHit('k', false);
+      vi.advanceTimersByTime(60_000);
+      expect(flushes()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('importing the compiled module lets the process exit on its own', () => {
     const result = runNode(`await import(${JSON.stringify(compiledModule)});`);
     expect(result.error).toBeUndefined();

@@ -121,6 +121,7 @@ export class TelemetryService extends EventEmitter {
   private qualityAggregates: Map<string, QualityMetrics> = new Map();
   private usagePatterns: Map<string, number> = new Map();
   private flushTimer: ReturnType<typeof setInterval> | null = null;
+  private eventsSinceFlush = 0;
 
   constructor(config?: Partial<TelemetryConfig>) {
     super();
@@ -148,6 +149,7 @@ export class TelemetryService extends EventEmitter {
 
     // Add to buffer
     this.events.push(event);
+    this.eventsSinceFlush++;
 
     // Also emit for real-time listeners
     this.emit(event.type, event);
@@ -528,17 +530,18 @@ export class TelemetryService extends EventEmitter {
    * Flush buffers to storage
    */
   private flush(): void {
-    if (this.events.length === 0) return;
-
-    // In production, this would write to database or file
-    // For now, log aggregated stats
-
-    const report = this.generateReport();
-    logger.info('telemetry', 'Periodic telemetry flush', {
-      eventsFlushed: this.events.length,
-      metricsCount: this.metricsBuffer.length,
-      report: report.summary,
-    });
+    // Log the aggregated stats only when events arrived since the last flush (SPEC BR-17): an
+    // idle server would otherwise repeat the same line every minute for the retention window.
+    if (this.eventsSinceFlush > 0) {
+      const report = this.generateReport();
+      logger.info('telemetry', 'Periodic telemetry flush', {
+        newEvents: this.eventsSinceFlush,
+        eventsRetained: this.events.length,
+        metricsCount: this.metricsBuffer.length,
+        report: report.summary,
+      });
+      this.eventsSinceFlush = 0;
+    }
 
     // Clear old events based on retention
     const cutoff = Date.now() - this.config.retentionHours * 3600000;
@@ -609,6 +612,7 @@ export class TelemetryService extends EventEmitter {
    */
   clear(): void {
     this.events = [];
+    this.eventsSinceFlush = 0;
     this.metricsBuffer = [];
     this.tracesBuffer = [];
     this.evaluationsBuffer = [];

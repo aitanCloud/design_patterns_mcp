@@ -120,7 +120,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **BR-17** Telemetry never keeps a process alive or leaks process listeners. A
   `TelemetryService`'s 60 s flush timer is unref'd; each instance adds one `beforeExit` listener,
   and `dispose()` (idempotent) stops the timer, removes the listener and flushes once. A flush
-  that throws is logged as an error, never thrown out of the timer or exit hook. Importing the
+  that throws is logged as an error, never thrown out of the timer or exit hook. A flush logs
+  its "Periodic telemetry flush" line only when events arrived since the last flush (an idle
+  server used to repeat it every minute for the 24 h retention window). Importing the
   module creates no instance. Before, an unused global instance was built at import with a
   ref'd timer, so the server (which imports it through the container) and any process that
   imported it never exited on its own, and every instance added a listener that was never
