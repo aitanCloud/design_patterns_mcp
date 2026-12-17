@@ -14,7 +14,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isMainModule } from '../../src/core/path-resolver.js';
-import { createShutdownHandler } from '../../src/mcp-server.js';
+import { createShutdownHandler, parseShutdownTimeoutMs } from '../../src/mcp-server.js';
 import { logger } from '../../src/services/logger.js';
 
 const projectRoot = path.resolve(import.meta.dirname, '..', '..');
@@ -135,5 +135,59 @@ describe('createShutdownHandler (BR-18)', () => {
 
     expect(error).toHaveBeenCalledWith('main', 'Error during SIGINT shutdown', expect.any(Error));
     expect(exit.mock.calls).toEqual([[1]]);
+  });
+
+  it('a stop that never settles is logged with its trigger and exits 1 after the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+      const exit = vi.fn();
+      const shutdown = createShutdownHandler(() => new Promise<void>(() => undefined), exit, 50);
+
+      const done = shutdown('SIGTERM');
+      await vi.advanceTimersByTimeAsync(49);
+      expect(exit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+
+      expect(error).toHaveBeenCalledWith(
+        'main',
+        'SIGTERM shutdown did not finish within 50 ms, exiting',
+        expect.any(Error)
+      );
+      expect(exit.mock.calls).toEqual([[1]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a trigger during shutdown is logged and does not run stop again', async () => {
+    vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const stop = vi.fn(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+    const exit = vi.fn();
+    const shutdown = createShutdownHandler(stop, exit);
+
+    const first = shutdown('SIGTERM');
+    const second = shutdown('SIGINT');
+    await Promise.all([first, second]);
+
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      'main',
+      'Received SIGINT while the SIGTERM shutdown is running; still waiting for it'
+    );
+  });
+});
+
+describe('parseShutdownTimeoutMs (BR-18)', () => {
+  it('defaults to 10000 ms when unset, and reads a positive integer', () => {
+    expect(parseShutdownTimeoutMs(undefined)).toBe(10_000);
+    expect(parseShutdownTimeoutMs('2500')).toBe(2500);
+  });
+
+  it.each(['0', '-5', 'abc', '1.5', ''])('falls back to 10000 ms for %j', value => {
+    expect(parseShutdownTimeoutMs(value)).toBe(10_000);
   });
 });

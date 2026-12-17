@@ -174,6 +174,7 @@ Add to your MCP client configuration (Claude Desktop, Cursor, etc.):
 | Variable                    | Default                             | Description                                                                                                                |
 | --------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `LOG_LEVEL`                 | `info`                              | Logging level (debug, info, warn, error)                                                                                   |
+| `SHUTDOWN_TIMEOUT_MS`       | `10000`                             | Milliseconds a graceful shutdown (signal or stdin EOF) may take before the server logs an error and exits 1                |
 | `DATABASE_PATH`             | `<package>/data/design-patterns.db` | SQLite database path; read by the server and every CLI bin, never resolved against the cwd unless you pass a relative path |
 | `ENABLE_HYBRID_SEARCH`      | `true`                              | Enable blended RAG search                                                                                                  |
 | `ENABLE_GRAPH_AUGMENTATION` | —                                   | _Not wired in this version: no effect (SPEC §11)_                                                                          |

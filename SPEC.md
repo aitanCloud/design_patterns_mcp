@@ -136,7 +136,11 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   shutdown as SIGTERM (database closed and written back per BR-6, "Server stopped" logged) and
   exits 0. One handler, `createShutdownHandler` (`src/mcp-server.ts`), serves SIGINT, SIGTERM and
   stdin EOF: it runs `stop` once even when a signal arrives while the first stop is running,
-  exits 0 on success and 1 on failure with the cause logged. Pinned by
+  exits 0 on success and 1 on failure with the cause logged. The stop is bounded: if it has not
+  settled within `SHUTDOWN_TIMEOUT_MS` (positive integer ms, default 10000; an unset or invalid
+  value means the default) the handler logs an error naming the trigger and exits 1, so a hung
+  database close or transport close cannot keep the process alive. A trigger that arrives while
+  a shutdown runs is logged as a warning and does not run `stop` again. Pinned by
   `tests/unit/server-entrypoint.test.ts`.
 - **BR-19** Every log line at or above the level is written to stderr when it is logged, in
   order. Both global loggers (`logger` in `src/services/logger.ts`, `structuredLogger` in
@@ -361,3 +365,7 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     must-fix findings, `VERDICT: APPROVE`. The migration test's `:memory:` fix is proven by the
     stray-file count per run (7 -> 0); the rule it relies on (BR-6, `:memory:` is never written)
     has its own test.
+  - Supervisor review fix, RED -> GREEN: BR-18 shutdown bounded by `SHUTDOWN_TIMEOUT_MS`
+    (default 10 s, exit 1 with the trigger logged) and a repeated trigger logged as a warning;
+    before, a hung `stop()` kept the process alive and every later signal returned silently
+    (RED: 8 failed, the never-settling stop hung 30 s).

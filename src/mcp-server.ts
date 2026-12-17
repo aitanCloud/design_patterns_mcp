@@ -662,7 +662,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const shutdown = createShutdownHandler(() => server.stop());
+  const shutdown = createShutdownHandler(
+    () => server.stop(),
+    code => process.exit(code),
+    parseShutdownTimeoutMs(process.env.SHUTDOWN_TIMEOUT_MS)
+  );
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
@@ -673,27 +677,63 @@ async function main(): Promise<void> {
   }
 }
 
+export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
+
+/**
+ * Reads SHUTDOWN_TIMEOUT_MS (SPEC BR-18): a positive integer number of milliseconds. Unset or
+ * invalid values fall back to the 10 s default, so a typo can never disable the bound.
+ */
+export function parseShutdownTimeoutMs(value: string | undefined): number {
+  if (value === undefined || !/^\d+$/.test(value.trim())) return DEFAULT_SHUTDOWN_TIMEOUT_MS;
+  const ms = Number(value.trim());
+  return ms > 0 ? ms : DEFAULT_SHUTDOWN_TIMEOUT_MS;
+}
+
 /**
  * The graceful shutdown for signals and stdin EOF (SPEC BR-18). It runs `stop` at most once:
- * a client may close stdin and then send SIGTERM while the first stop is still running. It exits
- * 0 when `stop` resolves and 1 when it rejects, logging the cause. The returned promise never
- * rejects, so callers may discard it.
+ * a client may close stdin and then send SIGTERM while the first stop is still running; such a
+ * repeated trigger is logged as a warning. It exits 0 when `stop` resolves, 1 when it rejects,
+ * and 1 when it has not settled within `timeoutMs`, logging the cause each time. The returned
+ * promise never rejects, so callers may discard it.
  */
 export function createShutdownHandler(
   stop: () => Promise<void>,
-  exit: (code: number) => void = code => process.exit(code)
+  exit: (code: number) => void = code => process.exit(code),
+  timeoutMs: number = DEFAULT_SHUTDOWN_TIMEOUT_MS
 ): (trigger: string) => Promise<void> {
-  let shuttingDown = false;
+  let activeTrigger: string | undefined;
   return async (trigger: string) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
+    if (activeTrigger !== undefined) {
+      logger.warn(
+        'main',
+        `Received ${trigger} while the ${activeTrigger} shutdown is running; still waiting for it`
+      );
+      return;
+    }
+    activeTrigger = trigger;
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<'timeout'>(resolve => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+      timer.unref();
+    });
     try {
       logger.info('main', `Received ${trigger}, shutting down gracefully`);
-      await stop();
+      const outcome = await Promise.race([stop().then(() => 'stopped' as const), timedOut]);
+      if (outcome === 'timeout') {
+        logger.error(
+          'main',
+          `${trigger} shutdown did not finish within ${timeoutMs} ms, exiting`,
+          new Error(`shutdown timed out after ${timeoutMs} ms`)
+        );
+        exit(1);
+        return;
+      }
       exit(0);
     } catch (error) {
       logger.error('main', `Error during ${trigger} shutdown`, toError(error));
       exit(1);
+    } finally {
+      clearTimeout(timer);
     }
   };
 }
