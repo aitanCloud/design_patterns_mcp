@@ -11,7 +11,31 @@ export enum LogLevel {
   INFO = 1,
   WARN = 2,
   ERROR = 3,
-  FATAL = 4
+  FATAL = 4,
+}
+
+/**
+ * A level name (`LOG_LEVEL`, config `logLevel`) as a `LogLevel`, ignoring case and whitespace;
+ * unset or unknown names give `fallback`. The one parser for every logger (SPEC BR-19).
+ */
+export function parseLogLevel(
+  name: string | undefined,
+  fallback: LogLevel = LogLevel.INFO
+): LogLevel {
+  switch (name?.trim().toLowerCase()) {
+    case 'debug':
+      return LogLevel.DEBUG;
+    case 'info':
+      return LogLevel.INFO;
+    case 'warn':
+      return LogLevel.WARN;
+    case 'error':
+      return LogLevel.ERROR;
+    case 'fatal':
+      return LogLevel.FATAL;
+    default:
+      return fallback;
+  }
 }
 
 export type LogData = string | number | boolean | null | { [key: string]: LogData } | LogData[];
@@ -171,7 +195,6 @@ export class FileLoggingStrategy implements LoggingStrategy {
 
       // Check if rotation is needed
       this.rotateIfNeeded();
-
     } catch (error) {
       // Fallback to console if file logging fails
       console.error('Failed to write to log file:', error);
@@ -189,11 +212,13 @@ export class FileLoggingStrategy implements LoggingStrategy {
       correlationId: entry.correlationId,
       duration: entry.duration,
       data: entry.data,
-      error: entry.error ? {
-        name: entry.error.name,
-        message: entry.error.message,
-        stack: entry.error.stack
-      } : undefined
+      error: entry.error
+        ? {
+            name: entry.error.name,
+            message: entry.error.message,
+            stack: entry.error.stack,
+          }
+        : undefined,
     });
   }
 
@@ -255,13 +280,15 @@ export class StructuredLoggingStrategy implements LoggingStrategy {
       correlationId: entry.correlationId,
       duration: entry.duration,
       data: entry.data,
-      error: entry.error ? {
-        name: entry.error.name,
-        message: entry.error.message,
-        stack: entry.error.stack?.split('\n').slice(0, 5) // Limit stack trace
-      } : undefined,
+      error: entry.error
+        ? {
+            name: entry.error.name,
+            message: entry.error.message,
+            stack: entry.error.stack?.split('\n').slice(0, 5), // Limit stack trace
+          }
+        : undefined,
       environment: process.env.NODE_ENV ?? 'development',
-      version: process.env.npm_package_version ?? 'unknown'
+      version: process.env.npm_package_version ?? 'unknown',
     };
   }
 
@@ -316,7 +343,7 @@ export class CompositeLoggingStrategy implements LoggingStrategy {
     const strategyStats = this.strategies.map(s => s.getStats?.() ?? { entriesLogged: 0 });
     return {
       entriesLogged: this.entriesLogged,
-      strategies: strategyStats
+      strategies: strategyStats,
     };
   }
 }
@@ -363,7 +390,7 @@ export class LoggerManager {
     return {
       strategies: this.strategies.length,
       minLevel: LogLevel[this.minLevel],
-      strategyStats: this.strategies.map(s => s.getStats?.())
+      strategyStats: this.strategies.map(s => s.getStats?.()),
     };
   }
 }
@@ -398,12 +425,19 @@ export class Logger {
   }
 
   timing(operation: string, duration: number, data?: LogData, correlationId?: string): void {
-    this.log(LogLevel.INFO, `Operation completed: ${operation}`, {
-      ...toLogRecord(data),
-      operation,
-      duration,
-      durationUnit: 'ms'
-    }, undefined, correlationId, duration);
+    this.log(
+      LogLevel.INFO,
+      `Operation completed: ${operation}`,
+      {
+        ...toLogRecord(data),
+        operation,
+        duration,
+        durationUnit: 'ms',
+      },
+      undefined,
+      correlationId,
+      duration
+    );
   }
 
   child(service: string): Logger {
@@ -426,7 +460,7 @@ export class Logger {
       data,
       error,
       correlationId,
-      duration
+      duration,
     };
 
     this.manager.log(entry);

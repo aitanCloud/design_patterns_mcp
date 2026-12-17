@@ -13,7 +13,7 @@ import { MigrationManager } from '../services/migrations.js';
 import { PatternSeeder } from '../services/pattern-seeder.js';
 import { MCPRateLimiter } from '../utils/rate-limiter.js';
 import { logger, createLoggerWithStrategy } from '../services/logger.js';
-import { ConsoleLoggingStrategy } from '../strategies/logging-strategy.js';
+import { ConsoleLoggingStrategy, LogLevel, parseLogLevel } from '../strategies/logging-strategy.js';
 import { HealthCheckService } from '../health/health-check-service.js';
 import { DatabaseHealthCheck } from '../health/database-health-check.js';
 import { VectorOperationsHealthCheck } from '../health/vector-operations-health-check.js';
@@ -326,14 +326,7 @@ export function configureContainer(config: MCPServerConfig): SimpleContainer {
   container.registerSingleton(TOKENS.LOGGER, () => {
     const strategy = new ConsoleLoggingStrategy();
     return createLoggerWithStrategy(strategy, {
-      level:
-        config.logLevel === 'debug'
-          ? 0
-          : config.logLevel === 'info'
-            ? 1
-            : config.logLevel === 'warn'
-              ? 2
-              : 3,
+      level: parseLogLevel(config.logLevel, LogLevel.ERROR),
       format: 'text',
       enableConsole: true,
       enableFile: false,

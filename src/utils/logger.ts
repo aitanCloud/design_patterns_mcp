@@ -6,8 +6,12 @@
 
 import { writeFileSync, existsSync, mkdirSync } from 'fs';
 import { dirname } from 'path';
-import { LogLevel, formatTextLogLine, writeDiagnosticLine } from '../strategies/logging-strategy.js';
-
+import {
+  LogLevel,
+  formatTextLogLine,
+  parseLogLevel,
+  writeDiagnosticLine,
+} from '../strategies/logging-strategy.js';
 
 interface StructuredLogEntry {
   timestamp: string;
@@ -57,8 +61,6 @@ interface LoggerConfig {
 
 export class StructuredLogger {
   private config: LoggerConfig;
-  private logBuffer: StructuredLogEntry[] = [];
-  private bufferSize = 100;
   private currentFileSize = 0;
   private fileIndex = 0;
 
@@ -260,25 +262,8 @@ export class StructuredLogger {
         : undefined,
     };
 
-    // Add to buffer
-    this.logBuffer.push(entry);
-
-    // Flush if buffer is full or for high-priority logs
-    if (this.logBuffer.length >= this.bufferSize || level >= LogLevel.ERROR) {
-      this.flush();
-    }
-  }
-
-  /**
-   * Flush buffered log entries
-   */
-  private flush(): void {
-    if (this.logBuffer.length === 0) return;
-
-    const entries = [...this.logBuffer];
-    this.logBuffer = [];
-
-    entries.forEach(entry => this.writeEntry(entry));
+    // Written at once, in order (SPEC BR-19): a buffered line is lost if the process exits first.
+    this.writeEntry(entry);
   }
 
   /**
@@ -398,22 +383,13 @@ export class StructuredLogger {
    * Get current log statistics
    */
   getStats(): {
-    buffered: number;
     currentFileSize: number;
     fileIndex: number;
   } {
     return {
-      buffered: this.logBuffer.length,
       currentFileSize: this.currentFileSize,
       fileIndex: this.fileIndex,
     };
-  }
-
-  /**
-   * Force flush all buffered entries
-   */
-  flushAll(): void {
-    this.flush();
   }
 }
 
@@ -569,4 +545,7 @@ function createStructuredLogger(config?: Partial<LoggerConfig>): StructuredLogge
 }
 
 // Global logger instance
-export const structuredLogger = createStructuredLogger();
+// Its level is `LOG_LEVEL` (SPEC BR-19), like the other loggers.
+export const structuredLogger = createStructuredLogger({
+  level: parseLogLevel(process.env.LOG_LEVEL),
+});

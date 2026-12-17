@@ -134,6 +134,15 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   shutdown as SIGTERM (database closed and written back per BR-6, "Server stopped" logged) and
   exits 0; the shutdown runs once even if a signal follows. Pinned by
   `tests/unit/server-entrypoint.test.ts`.
+- **BR-19** Every log line at or above the level is written to stderr when it is logged, in
+  order. Both global loggers (`logger` in `src/services/logger.ts`, `structuredLogger` in
+  `src/utils/logger.ts`) take their level from `LOG_LEVEL`, and the container's logger from the
+  config's `logLevel`, through one parser, `parseLogLevel` (`src/strategies/logging-strategy.ts`;
+  case and whitespace ignored, unknown names fall back to INFO, or ERROR for the container as
+  before). Before, the two global loggers buffered debug/info/warn lines until 100 had piled up
+  and never flushed at exit, so most warnings (skipped catalog files, malformed examples, model
+  load failures) were lost, and both ignored `LOG_LEVEL`. Pinned by
+  `tests/unit/logger-delivery.test.ts`.
 
 ## 5. Functional requirements
 

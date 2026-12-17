@@ -10,6 +10,7 @@ import {
   LogEntry as StrategyLogEntry,
   LogLevel,
   LogData,
+  parseLogLevel,
   toLogRecord,
   textLineFor,
   writeDiagnosticLine,
@@ -39,8 +40,6 @@ interface LoggerConfig {
 
 export class Logger {
   private config: LoggerConfig;
-  private logBuffer: LogEntry[] = [];
-  private bufferSize = 100;
   private strategy?: LoggingStrategy;
 
   constructor(config: LoggerConfig) {
@@ -49,23 +48,28 @@ export class Logger {
   }
 
   /**
-    * Log debug message
-    */
-   debug(service: string, message: string, data?: LogData, correlationId?: string): void {
+   * Log debug message
+   */
+  debug(service: string, message: string, data?: LogData, correlationId?: string): void {
     this.log(LogLevel.DEBUG, service, message, data, undefined, correlationId);
   }
 
   /**
-    * Log info message
-    */
-   info(service: string, message: string, data?: LogData, correlationId?: string): void {
+   * Log info message
+   */
+  info(service: string, message: string, data?: LogData, correlationId?: string): void {
     this.log(LogLevel.INFO, service, message, data, undefined, correlationId);
   }
 
   /**
-    * Log warning message
-    */
-   warn(service: string, message: string, errorOrData?: Error | LogData, correlationId?: string): void {
+   * Log warning message
+   */
+  warn(
+    service: string,
+    message: string,
+    errorOrData?: Error | LogData,
+    correlationId?: string
+  ): void {
     const isError = errorOrData instanceof Error;
     const error = isError ? errorOrData : undefined;
     const data = isError ? undefined : errorOrData;
@@ -73,29 +77,55 @@ export class Logger {
   }
 
   /**
-    * Log error message
-    */
-   error(service: string, message: string, error?: Error, data?: LogData, correlationId?: string): void {
+   * Log error message
+   */
+  error(
+    service: string,
+    message: string,
+    error?: Error,
+    data?: LogData,
+    correlationId?: string
+  ): void {
     this.log(LogLevel.ERROR, service, message, data, error, correlationId);
   }
 
   /**
-    * Log fatal error message
-    */
-   fatal(service: string, message: string, error?: Error, data?: LogData, correlationId?: string): void {
+   * Log fatal error message
+   */
+  fatal(
+    service: string,
+    message: string,
+    error?: Error,
+    data?: LogData,
+    correlationId?: string
+  ): void {
     this.log(LogLevel.FATAL, service, message, data, error, correlationId);
   }
 
   /**
-    * Log performance timing
-    */
-   timing(service: string, operation: string, duration: number, data?: LogData, correlationId?: string): void {
-    this.log(LogLevel.INFO, service, `Operation completed: ${operation}`, {
-      ...toLogRecord(data),
-      operation,
-      duration,
-      durationUnit: 'ms'
-    }, undefined, correlationId, duration);
+   * Log performance timing
+   */
+  timing(
+    service: string,
+    operation: string,
+    duration: number,
+    data?: LogData,
+    correlationId?: string
+  ): void {
+    this.log(
+      LogLevel.INFO,
+      service,
+      `Operation completed: ${operation}`,
+      {
+        ...toLogRecord(data),
+        operation,
+        duration,
+        durationUnit: 'ms',
+      },
+      undefined,
+      correlationId,
+      duration
+    );
   }
 
   /**
@@ -130,7 +160,7 @@ export class Logger {
       data,
       error,
       correlationId,
-      duration
+      duration,
     };
 
     // Use strategy if available (Strategy Pattern)
@@ -143,35 +173,14 @@ export class Logger {
         data: entry.data,
         error: entry.error,
         correlationId: entry.correlationId,
-        duration: entry.duration
+        duration: entry.duration,
       };
       this.strategy.log(strategyEntry);
       return;
     }
 
-    // Fallback to traditional logging
-    // Add to buffer
-    this.logBuffer.push(entry);
-
-    // Flush if buffer is full
-    if (this.logBuffer.length >= this.bufferSize) {
-      this.flush();
-    }
-
-    // Immediate logging for errors and above
-    if (level >= LogLevel.ERROR) {
-      this.writeEntry(entry);
-    }
-  }
-
-  /**
-   * Flush buffered log entries
-   */
-  private flush(): void {
-    const entries = [...this.logBuffer];
-    this.logBuffer = [];
-
-    entries.forEach(entry => this.writeEntry(entry));
+    // Written at once, in order (SPEC BR-19): a buffered line is lost if the process exits first.
+    this.writeEntry(entry);
   }
 
   /**
@@ -202,11 +211,13 @@ export class Logger {
         correlationId: entry.correlationId,
         duration: entry.duration,
         data: entry.data,
-        error: entry.error ? {
-          name: entry.error.name,
-          message: entry.error.message,
-          stack: entry.error.stack
-        } : undefined
+        error: entry.error
+          ? {
+              name: entry.error.name,
+              message: entry.error.message,
+              stack: entry.error.stack,
+            }
+          : undefined,
       });
     } else {
       return textLineFor(entry);
@@ -233,23 +244,6 @@ export class Logger {
       console.error('Failed to write to log file:', error);
     }
   }
-
-  /**
-   * Get current log statistics
-   */
-  getStats(): { buffered: number; totalLogged: number } {
-    return {
-      buffered: this.logBuffer.length,
-      totalLogged: this.logBuffer.length // This is a simple implementation
-    };
-  }
-
-  /**
-   * Force flush all buffered entries
-   */
-  flushAll(): void {
-    this.flush();
-  }
 }
 
 /**
@@ -267,7 +261,7 @@ class ChildLogger extends Logger {
       enableConsole: false,
       enableFile: false,
       maxFileSize: 0,
-      maxFiles: 0
+      maxFiles: 0,
     });
 
     this.parentLogger = parent;
@@ -286,15 +280,33 @@ class ChildLogger extends Logger {
     this.parentLogger.warn(service || this.serviceName, message, data, correlationId);
   }
 
-  error(service: string, message: string, error?: Error, data?: LogData, correlationId?: string): void {
+  error(
+    service: string,
+    message: string,
+    error?: Error,
+    data?: LogData,
+    correlationId?: string
+  ): void {
     this.parentLogger.error(service || this.serviceName, message, error, data, correlationId);
   }
 
-  fatal(service: string, message: string, error?: Error, data?: LogData, correlationId?: string): void {
+  fatal(
+    service: string,
+    message: string,
+    error?: Error,
+    data?: LogData,
+    correlationId?: string
+  ): void {
     this.parentLogger.fatal(service || this.serviceName, message, error, data, correlationId);
   }
 
-  timing(service: string, operation: string, duration: number, data?: Record<string, LogData>, correlationId?: string): void {
+  timing(
+    service: string,
+    operation: string,
+    duration: number,
+    data?: Record<string, LogData>,
+    correlationId?: string
+  ): void {
     this.parentLogger.timing(service || this.serviceName, operation, duration, data, correlationId);
   }
 
@@ -311,7 +323,7 @@ const DEFAULT_LOGGER_CONFIG: LoggerConfig = {
   enableFile: false,
   logFile: './logs/design-patterns-mcp.log',
   maxFileSize: 10 * 1024 * 1024, // 10MB
-  maxFiles: 5
+  maxFiles: 5,
 };
 
 // Factory function
@@ -321,10 +333,13 @@ function createLogger(config?: Partial<LoggerConfig>): Logger {
 }
 
 // Factory function with strategy injection (Strategy Pattern)
-export function createLoggerWithStrategy(strategy: LoggingStrategy, config?: Partial<LoggerConfig>): Logger {
+export function createLoggerWithStrategy(
+  strategy: LoggingStrategy,
+  config?: Partial<LoggerConfig>
+): Logger {
   const finalConfig = { ...DEFAULT_LOGGER_CONFIG, ...config, strategy };
   return new Logger(finalConfig);
 }
 
-// Global logger instance
-export const logger = createLogger();
+// Global logger instance; its level is `LOG_LEVEL` (SPEC BR-19), like the container's logger.
+export const logger = createLogger({ level: parseLogLevel(process.env.LOG_LEVEL) });
