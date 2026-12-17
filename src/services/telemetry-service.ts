@@ -119,6 +119,7 @@ export class TelemetryService extends EventEmitter {
   private performanceAggregates: Map<string, number[]> = new Map();
   private qualityAggregates: Map<string, QualityMetrics> = new Map();
   private usagePatterns: Map<string, number> = new Map();
+  private flushTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(config?: Partial<TelemetryConfig>) {
     super();
@@ -491,18 +492,40 @@ export class TelemetryService extends EventEmitter {
   }
 
   /**
-   * Start periodic flush to persistent storage
+   * Start the periodic flush (SPEC BR-17). The timer is unref'd so telemetry never keeps the
+   * process alive, and the one `beforeExit` listener is kept so `dispose()` can remove it.
    */
   private startPeriodicFlush(): void {
-    setInterval(() => {
-      this.flush();
-    }, 60000); // Every minute
-
-    // Also flush on process exit
-    process.on('beforeExit', () => {
-      this.flush();
-    });
+    this.flushTimer = setInterval(this.safeFlush, 60000); // Every minute
+    this.flushTimer.unref();
+    process.on('beforeExit', this.safeFlush);
   }
+
+  /**
+   * Stop the periodic flush, remove the exit listener and flush what is buffered. Idempotent.
+   */
+  dispose(): void {
+    if (this.flushTimer === null) return;
+    clearInterval(this.flushTimer);
+    this.flushTimer = null;
+    process.removeListener('beforeExit', this.safeFlush);
+    this.safeFlush();
+  }
+
+  /**
+   * Flush for the timer and exit hook: a failure is logged, never thrown out of them.
+   */
+  private readonly safeFlush = (): void => {
+    try {
+      this.flush();
+    } catch (error) {
+      logger.error(
+        'telemetry',
+        'Telemetry flush failed',
+        error instanceof Error ? error : new Error(String(error))
+      );
+    }
+  };
 
   /**
    * Flush buffers to storage
@@ -615,8 +638,3 @@ export class TelemetryService extends EventEmitter {
     };
   }
 }
-
-/**
- * Global telemetry singleton
- */
-export const telemetry = new TelemetryService();

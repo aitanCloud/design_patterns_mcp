@@ -117,6 +117,15 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   is logged as a warning naming it (the seeder warns for an unknown layout too);
   the labels degrade to `Unknown` and the check still runs. Pinned by
   `tests/unit/relationship-integrity-file-map.test.ts`.
+- **BR-17** Telemetry never keeps a process alive or leaks process listeners. A
+  `TelemetryService`'s 60 s flush timer is unref'd; each instance adds one `beforeExit` listener,
+  and `dispose()` (idempotent) stops the timer, removes the listener and flushes once. A flush
+  that throws is logged as an error, never thrown out of the timer or exit hook. Importing the
+  module creates no instance. Before, an unused global instance was built at import with a
+  ref'd timer, so the server (which imports it through the container) and any process that
+  imported it never exited on its own, and every instance added a listener that was never
+  removed (the gate's `MaxListenersExceededWarning`). Pinned by
+  `tests/unit/telemetry-service-lifecycle.test.ts`.
 
 ## 5. Functional requirements
 

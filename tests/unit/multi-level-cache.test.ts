@@ -13,9 +13,10 @@ import type { SearchResult } from '../../src/repositories/interfaces.js';
 
 describe('MultiLevelCache', () => {
   let cache: MultiLevelCache;
+  let telemetry: TelemetryService;
 
   beforeEach(() => {
-    const telemetry = new TelemetryService({ enabled: false });
+    telemetry = new TelemetryService({ enabled: false });
     cache = new MultiLevelCache(undefined, telemetry, {
       l1: { maxSize: 100, defaultTTL: 3600000, enableMetrics: true },
       l2: { enabled: false, defaultTTL: 86400000 },
@@ -31,6 +32,7 @@ describe('MultiLevelCache', () => {
 
   afterEach(async () => {
     await cache.shutdown();
+    telemetry.dispose(); // SPEC BR-17: no process listener left behind per test
   });
 
   describe('constructor', () => {
@@ -318,6 +320,7 @@ describe('MultiLevelCache', () => {
       expect(events.length).toBeGreaterThanOrEqual(2);
 
       await recordingCache.shutdown();
+      recordingTelemetry.dispose();
     });
   });
 
