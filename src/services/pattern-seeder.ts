@@ -5,7 +5,7 @@
 import { DatabaseManager } from './database-manager.js';
 import { Pattern } from '../models/pattern.js';
 import { logger } from './logger.js';
-import { isObject } from '../utils/type-guards.js';
+import { toError, isObject } from '../utils/type-guards.js';
 import { extractPatternEntries, validatePattern } from '../utils/pattern-schema-validation.js';
 import fs from 'fs';
 import path from 'path';
@@ -378,11 +378,7 @@ export class PatternSeeder {
       this.db.execute(sql, params);
       return true;
     } catch (error) {
-      logger.error(
-        'pattern-seeder',
-        `Failed to insert pattern ${pattern.id}`,
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('pattern-seeder', `Failed to insert pattern ${pattern.id}`, toError(error));
       return false;
     }
   }
@@ -416,7 +412,7 @@ export class PatternSeeder {
       logger.error(
         'pattern-seeder',
         `Failed to insert implementation for pattern ${patternId}`,
-        error instanceof Error ? error : new Error(String(error))
+        toError(error)
       );
       return false;
     }
@@ -538,7 +534,7 @@ export class PatternSeeder {
       logger.error(
         'pattern-seeder',
         `Failed to insert relationship for pattern ${sourcePatternId}`,
-        error instanceof Error ? error : new Error(String(error))
+        toError(error)
       );
       return false;
     }
@@ -556,11 +552,7 @@ export class PatternSeeder {
 
       return files;
     } catch (error) {
-      logger.error(
-        'pattern-seeder',
-        'Failed to read pattern files',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('pattern-seeder', 'Failed to read pattern files', toError(error));
       return [];
     }
   }
@@ -582,11 +574,7 @@ export class PatternSeeder {
 
       return parsed;
     } catch (error) {
-      logger.error(
-        'pattern-seeder',
-        `Failed to load pattern file ${filePath}`,
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('pattern-seeder', `Failed to load pattern file ${filePath}`, toError(error));
       throw error;
     }
   }

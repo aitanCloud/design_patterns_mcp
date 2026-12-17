@@ -5,6 +5,7 @@
  */
 
 import { FuzzyInferenceEngine } from './fuzzy-inference.js';
+import { toError } from '../utils/type-guards.js';
 
 export interface HealthSubCheck {
   name: string;
@@ -27,7 +28,7 @@ export class FuzzyHealthCheck {
     try {
       return Promise.resolve(this.runSubChecks());
     } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+      return Promise.reject(toError(error));
     }
   }
 
@@ -38,9 +39,9 @@ export class FuzzyHealthCheck {
       this.checkCalibrationRecord(),
     ];
 
-    const overallStatus = checks.some((c) => c.status === 'unhealthy')
+    const overallStatus = checks.some(c => c.status === 'unhealthy')
       ? 'unhealthy'
-      : checks.some((c) => c.status === 'warning')
+      : checks.some(c => c.status === 'warning')
         ? 'warning'
         : 'healthy';
 
@@ -60,9 +61,7 @@ export class FuzzyHealthCheck {
       });
 
       const { low, medium, high, very_high } = result.fuzzyScore;
-      const allInBounds = [low, medium, high, very_high].every(
-        (v) => v >= 0 && v <= 1,
-      );
+      const allInBounds = [low, medium, high, very_high].every(v => v >= 0 && v <= 1);
 
       return {
         name: 'membership-function-bounds',
@@ -97,8 +96,7 @@ export class FuzzyHealthCheck {
       const rulesFired = highInput.ruleFirings.length;
       const confidence = highInput.confidence;
 
-      const status =
-        rulesFired > 0 && confidence > 0.5 ? 'healthy' : 'warning';
+      const status = rulesFired > 0 && confidence > 0.5 ? 'healthy' : 'warning';
 
       return {
         name: 'inference-rules-active',
@@ -124,8 +122,7 @@ export class FuzzyHealthCheck {
     return {
       name: 'calibration-record',
       status: 'warning',
-      message:
-        'No calibration record found — thresholds are hardcoded defaults',
+      message: 'No calibration record found — thresholds are hardcoded defaults',
       durationMs: Date.now() - start,
     };
   }

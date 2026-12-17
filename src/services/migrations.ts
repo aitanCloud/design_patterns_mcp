@@ -21,6 +21,7 @@ import type {
   DryRunMigrationResult,
   MigrationFailure,
 } from './migrations/types.js';
+import { isObject, toError } from '../utils/type-guards.js';
 
 export type {
   Migration,
@@ -96,7 +97,7 @@ export class MigrationManager {
         }
       }
     } catch (error) {
-      logger.error('migrations', 'Failed to load migrations', error instanceof Error ? error : new Error(String(error)));
+      logger.error('migrations', 'Failed to load migrations', toError(error));
     }
 
     return migrations;
@@ -146,11 +147,7 @@ export class MigrationManager {
         createdAt: fs.statSync(filePath).birthtime,
       };
     } catch (error) {
-      logger.error(
-        'migrations',
-        `Failed to parse migration ${filename}`,
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('migrations', `Failed to parse migration ${filename}`, toError(error));
       return null;
     }
   }
@@ -328,10 +325,7 @@ export class MigrationManager {
           this.db.execDDL(statement);
         } catch (error) {
           const errorString = (
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-            error?.toString?.() ||
-            (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : '') ||
-            String(error)
+            isObject(error) && typeof error.message === 'string' ? error.message : String(error)
           ).toLowerCase();
           // Ignore "already exists" errors for indexes and tables
           if (
@@ -357,10 +351,12 @@ export class MigrationManager {
    * Validate DDL migration execution - ensure tables/indexes were actually created
    */
   protected async validateDDLMigration(migration: Migration): Promise<void> {
-    const statements = await Promise.resolve(migration.up
-      .split(';')
-      .map(s => s.trim())
-      .filter(s => s.length > 0));
+    const statements = await Promise.resolve(
+      migration.up
+        .split(';')
+        .map(s => s.trim())
+        .filter(s => s.length > 0)
+    );
 
     const createdObjects: string[] = [];
 
@@ -374,7 +370,7 @@ export class MigrationManager {
 
     // Validate that all expected objects exist
     for (const objectName of createdObjects) {
-      if (!(this.objectExists(objectName))) {
+      if (!this.objectExists(objectName)) {
         throw new Error(`Migration ${migration.id} failed: object '${objectName}' was not created`);
       }
     }
@@ -451,10 +447,12 @@ export class MigrationManager {
    * Rollback DDL migration by dropping created objects
    */
   private async rollbackDDLMigration(migration: Migration): Promise<void> {
-    const statements = await Promise.resolve(migration.up
-      .split(';')
-      .map(s => s.trim())
-      .filter(s => s.length > 0));
+    const statements = await Promise.resolve(
+      migration.up
+        .split(';')
+        .map(s => s.trim())
+        .filter(s => s.length > 0)
+    );
 
     const createdObjects: string[] = [];
 
@@ -1090,9 +1088,7 @@ export class MigrationManager {
   /**
    * Validate a single migration
    */
-  private validateSingleMigration(
-    migration: Migration
-  ): { valid: boolean; errors: string[] } {
+  private validateSingleMigration(migration: Migration): { valid: boolean; errors: string[] } {
     const errors: string[] = [];
 
     try {

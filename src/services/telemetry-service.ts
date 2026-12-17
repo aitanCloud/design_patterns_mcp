@@ -7,6 +7,7 @@
 import { logger } from './logger.js';
 import { SearchMetrics, SearchTrace, EvaluationMetrics } from '../types/search-strategy.js';
 import { EventEmitter } from 'events';
+import { toError } from '../utils/type-guards.js';
 
 /**
  * Telemetry event types
@@ -519,11 +520,7 @@ export class TelemetryService extends EventEmitter {
     try {
       this.flush();
     } catch (error) {
-      logger.error(
-        'telemetry',
-        'Telemetry flush failed',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('telemetry', 'Telemetry flush failed', toError(error));
     }
   };
 

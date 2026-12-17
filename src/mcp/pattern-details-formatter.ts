@@ -5,6 +5,7 @@
 import { parseTags, parseArrayProperty } from '../utils/parse-tags.js';
 import type { PatternExample, PatternImplementation, PatternRow } from './types.js';
 import { logger } from '../services/logger.js';
+import { toError } from '../utils/type-guards.js';
 
 function isRenderableExample(
   value: unknown
@@ -31,7 +32,7 @@ function formatExamples(pattern: PatternRow): string {
     logger.warn(
       'pattern-details-formatter',
       `Malformed examples JSON for pattern ${pattern.id}; examples omitted`,
-      error instanceof Error ? error : new Error(String(error))
+      toError(error)
     );
     return '';
   }

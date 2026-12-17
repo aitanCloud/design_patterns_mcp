@@ -11,9 +11,10 @@ import {
   HealthStatus,
   HealthUtils,
   HealthCheckConfig,
-  HealthCheckSeverity
+  HealthCheckSeverity,
 } from './types.js';
 import { HealthCheck } from './types.js';
+import { toError } from '../utils/type-guards.js';
 
 class SimpleHealthCheckRegistry implements HealthCheckRegistry {
   private checks = new Map<string, HealthCheck>();
@@ -35,9 +36,7 @@ class SimpleHealthCheckRegistry implements HealthCheckRegistry {
   }
 
   getByTags(tags: string[]): HealthCheck[] {
-    return this.getAll().filter(check =>
-      tags.some(tag => check.tags?.includes(tag))
-    );
+    return this.getAll().filter(check => tags.some(tag => check.tags?.includes(tag)));
   }
 }
 
@@ -68,7 +67,7 @@ export class HealthCheckService implements HealthService {
         message: 'Health check is disabled',
         timestamp: new Date().toISOString(),
         duration: 0,
-        tags: check.tags
+        tags: check.tags,
       };
     }
 
@@ -95,8 +94,8 @@ export class HealthCheckService implements HealthService {
       summary: HealthUtils.createSummary(results),
       metadata: {
         version: process.env.npm_package_version ?? '1.0.0',
-        environment: process.env.NODE_ENV ?? 'development'
-      }
+        environment: process.env.NODE_ENV ?? 'development',
+      },
     };
   }
 
@@ -123,9 +122,9 @@ export class HealthCheckService implements HealthService {
         message: `Health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         timestamp: new Date().toISOString(),
         duration: Date.now() - startTime,
-        error: error instanceof Error ? error : new Error(String(error)),
+        error: toError(error),
         severity: HealthCheckSeverity.HIGH,
-        tags: check.tags
+        tags: check.tags,
       };
     } finally {
       clearTimeout(timer);

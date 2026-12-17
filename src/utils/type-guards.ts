@@ -4,6 +4,14 @@
  */
 
 /**
+ * A caught value as an `Error`: an `Error` unchanged, anything else wrapped with its string
+ * form. The one helper for logging or rethrowing a `catch` value (SPEC §9).
+ */
+export function toError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
+}
+
+/**
  * Type guard for checking if a value is a non-null object
  */
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -41,7 +49,10 @@ export function isArray(value: unknown): value is unknown[] {
 /**
  * Type guard for checking if a value is an array with specific item type
  */
-export function isTypedArray<T>(value: unknown, itemGuard: (item: unknown) => item is T): value is T[] {
+export function isTypedArray<T>(
+  value: unknown,
+  itemGuard: (item: unknown) => item is T
+): value is T[] {
   return Array.isArray(value) && value.every(itemGuard);
 }
 
@@ -62,7 +73,8 @@ export interface PatternData {
 }
 
 export function isPatternData(value: unknown): value is PatternData {
-  return isObject(value) &&
+  return (
+    isObject(value) &&
     isString(value.id) &&
     isString(value.name) &&
     isString(value.category) &&
@@ -72,7 +84,8 @@ export function isPatternData(value: unknown): value is PatternData {
     (value.when_to_use === undefined || isTypedArray(value.when_to_use, isString)) &&
     (value.benefits === undefined || isTypedArray(value.benefits, isString)) &&
     (value.drawbacks === undefined || isTypedArray(value.drawbacks, isString)) &&
-    (value.use_cases === undefined || isTypedArray(value.use_cases, isString));
+    (value.use_cases === undefined || isTypedArray(value.use_cases, isString))
+  );
 }
 
 /**
@@ -86,9 +99,7 @@ export function isDatabaseRow(value: unknown): value is Record<string, unknown> 
  * Type guard for SQL.js Database instance
  */
 export function isSqlJsDatabase(value: unknown): boolean {
-  return isObject(value) &&
-    typeof value.exec === 'function' &&
-    typeof value.prepare === 'function';
+  return isObject(value) && typeof value.exec === 'function' && typeof value.prepare === 'function';
 }
 
 /**
@@ -103,21 +114,29 @@ export interface CallToolResultData {
 }
 
 export function isCallToolResult(value: unknown): value is CallToolResultData {
-  return isObject(value) &&
-    isTypedArray(value.content, (item): item is { type: 'text'; text: string } =>
-      isObject(item) &&
-      item.type === 'text' &&
-      isString(item.text)
+  return (
+    isObject(value) &&
+    isTypedArray(
+      value.content,
+      (item): item is { type: 'text'; text: string } =>
+        isObject(item) && item.type === 'text' && isString(item.text)
     ) &&
-    (value.isError === undefined || isBoolean(value.isError));
+    (value.isError === undefined || isBoolean(value.isError))
+  );
 }
 
 /**
  * Safe type assertion with runtime checking
  */
-export function assertType<T>(value: unknown, guard: (v: unknown) => v is T, errorMessage?: string): T {
+export function assertType<T>(
+  value: unknown,
+  guard: (v: unknown) => v is T,
+  errorMessage?: string
+): T {
   if (!guard(value)) {
-    throw new Error(errorMessage ?? `Type assertion failed: expected ${guard.name}, got ${typeof value}`);
+    throw new Error(
+      errorMessage ?? `Type assertion failed: expected ${guard.name}, got ${typeof value}`
+    );
   }
   return value;
 }

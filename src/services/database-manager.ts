@@ -9,6 +9,7 @@ import fs from 'fs';
 import { logger } from './logger.js';
 import { StatementPool, SqlValue } from './statement-pool.js';
 import { randomBytes } from 'crypto';
+import { toError } from '../utils/type-guards.js';
 
 // sql.js type imports are available from @types/sql.js
 
@@ -84,11 +85,7 @@ export class DatabaseManager {
 
       logger.info('database-manager', `Database initialized: ${this.config.filename}`);
     } catch (error) {
-      logger.error(
-        'database-manager',
-        'Failed to initialize database',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('database-manager', 'Failed to initialize database', toError(error));
       throw error;
     }
   }
@@ -123,11 +120,7 @@ export class DatabaseManager {
         this.db = null;
         logger.info('database-manager', 'Database connection closed successfully');
       } catch (error) {
-        logger.error(
-          'database-manager',
-          'Failed to close database properly',
-          error instanceof Error ? error : new Error(String(error))
-        );
+        logger.error('database-manager', 'Failed to close database properly', toError(error));
         throw error;
       }
     }
@@ -257,11 +250,7 @@ export class DatabaseManager {
 
       return results;
     } catch (error) {
-      logger.error(
-        'database-manager',
-        `Query failed: ${sql}`,
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('database-manager', `Query failed: ${sql}`, toError(error));
       throw error;
     }
   }
@@ -298,11 +287,7 @@ export class DatabaseManager {
 
       return result;
     } catch (error) {
-      logger.error(
-        'database-manager',
-        `Query failed: ${sql}`,
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('database-manager', `Query failed: ${sql}`, toError(error));
       throw error;
     }
   }
@@ -347,7 +332,7 @@ export class DatabaseManager {
             // Busy wait (not ideal but works for small delays)
           }
 
-          lastError = error instanceof Error ? error : new Error(String(error));
+          lastError = toError(error);
           continue;
         }
 
@@ -379,11 +364,7 @@ export class DatabaseManager {
 
       logger.info('database-manager', 'Database optimized');
     } catch (error) {
-      logger.error(
-        'database-manager',
-        'Database optimization failed',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('database-manager', 'Database optimization failed', toError(error));
       throw error;
     }
   }
@@ -582,11 +563,7 @@ export class DatabaseManager {
       const executionTime = Date.now() - startTime;
       this.updateQueryMetrics(sql, executionTime);
     } catch (error) {
-      logger.error(
-        'database-manager',
-        `DDL execution failed: ${sql}`,
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('database-manager', `DDL execution failed: ${sql}`, toError(error));
       throw error;
     }
   }

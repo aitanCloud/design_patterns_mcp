@@ -50,6 +50,7 @@ import {
 } from './health/embedding-coverage-health-check.js';
 import { LLMBridgeHealthCheck } from './health/llm-bridge-health-check.js';
 import type { Logger } from './services/logger.js';
+import { toError } from './utils/type-guards.js';
 
 export type { MCPServerConfig } from './core/config-builder.js';
 export { createHttpToolHandlers } from './mcp/http-tool-handlers.js';
@@ -280,11 +281,7 @@ class DesignPatternsMCPServer {
 
     // Error handling
     this.server.onerror = error => {
-      this.logger.error(
-        'mcp-server',
-        'Server error',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      this.logger.error('mcp-server', 'Server error', toError(error));
     };
   }
 
@@ -598,11 +595,7 @@ class DesignPatternsMCPServer {
 
       this.logger.info('mcp-server', 'Design Patterns MCP Server initialized successfully');
     } catch (error) {
-      this.logger.error(
-        'mcp-server',
-        'Failed to initialize server',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      this.logger.error('mcp-server', 'Failed to initialize server', toError(error));
       throw error;
     }
   }
@@ -629,11 +622,7 @@ class DesignPatternsMCPServer {
       await this.server.close();
       this.logger.info('mcp-server', 'Server stopped');
     } catch (error) {
-      this.logger.error(
-        'mcp-server',
-        'Error stopping server',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      this.logger.error('mcp-server', 'Error stopping server', toError(error));
       throw error;
     }
   }
@@ -669,11 +658,7 @@ async function main(): Promise<void> {
       await server.start();
     }
   } catch (error) {
-    logger.error(
-      'main',
-      'Failed to start server',
-      error instanceof Error ? error : new Error(String(error))
-    );
+    logger.error('main', 'Failed to start server', toError(error));
     process.exit(1);
   }
 
@@ -687,32 +672,20 @@ async function main(): Promise<void> {
       await server.stop();
       process.exit(0);
     } catch (error) {
-      logger.error(
-        'main',
-        'Error during shutdown',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('main', 'Error during shutdown', toError(error));
       process.exit(1);
     }
   };
 
   process.on('SIGINT', () => {
     shutdown('SIGINT').catch((error: unknown) => {
-      logger.error(
-        'main',
-        'Error during SIGINT shutdown',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('main', 'Error during SIGINT shutdown', toError(error));
       process.exit(1);
     });
   });
   process.on('SIGTERM', () => {
     shutdown('SIGTERM').catch((error: unknown) => {
-      logger.error(
-        'main',
-        'Error during SIGTERM shutdown',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('main', 'Error during SIGTERM shutdown', toError(error));
       process.exit(1);
     });
   });
@@ -722,11 +695,7 @@ async function main(): Promise<void> {
   if ((config.transportMode ?? 'stdio') !== 'http') {
     process.stdin.once('end', () => {
       shutdown('stdin EOF').catch((error: unknown) => {
-        logger.error(
-          'main',
-          'Error during stdin EOF shutdown',
-          error instanceof Error ? error : new Error(String(error))
-        );
+        logger.error('main', 'Error during stdin EOF shutdown', toError(error));
         process.exit(1);
       });
     });
@@ -736,7 +705,7 @@ async function main(): Promise<void> {
 // Run if this is the main module (real paths: npm/npx start bins through a symlink, BR-18)
 if (isMainModule(import.meta.url)) {
   main().catch(error => {
-    logger.error('main', 'Fatal error', error instanceof Error ? error : new Error(String(error)));
+    logger.error('main', 'Fatal error', toError(error));
     process.exit(1);
   });
 }

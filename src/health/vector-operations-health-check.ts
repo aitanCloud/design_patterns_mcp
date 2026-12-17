@@ -3,8 +3,15 @@
  * Monitors embedding generation, storage, and search functionality
  */
 
-import { HealthCheck, HealthCheckResult, HealthStatus, HealthUtils, HealthCheckSeverity } from './types.js';
+import {
+  HealthCheck,
+  HealthCheckResult,
+  HealthStatus,
+  HealthUtils,
+  HealthCheckSeverity,
+} from './types.js';
 import { VectorOperationsService } from '../services/vector-operations.js';
+import { toError } from '../utils/type-guards.js';
 
 export class VectorOperationsHealthCheck implements HealthCheck {
   name = 'vector-operations';
@@ -61,13 +68,12 @@ export class VectorOperationsHealthCheck implements HealthCheck {
           embeddingStorage: storageResult,
           vectorSearch: searchResult,
           systemStats: statsResult,
-          totalDuration: duration
+          totalDuration: duration,
         },
         undefined,
         severity,
         this.tags
       );
-
     } catch (error) {
       const duration = Date.now() - startTime;
       return HealthUtils.createResult(
@@ -76,14 +82,19 @@ export class VectorOperationsHealthCheck implements HealthCheck {
         `Vector operations health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         duration,
         { error: error instanceof Error ? error.message : String(error) },
-        error instanceof Error ? error : new Error(String(error)),
+        toError(error),
         HealthCheckSeverity.HIGH,
         this.tags
       );
     }
   }
 
-  private testEmbeddingGeneration(): Promise<{ success: boolean; duration: number; message: string; embeddingLength?: number }> {
+  private testEmbeddingGeneration(): Promise<{
+    success: boolean;
+    duration: number;
+    message: string;
+    embeddingLength?: number;
+  }> {
     try {
       const startTime = Date.now();
 
@@ -93,9 +104,8 @@ export class VectorOperationsHealthCheck implements HealthCheck {
         success: true,
         duration,
         message: 'Embedding generation interface is available',
-        embeddingLength: 384
+        embeddingLength: 384,
       });
-
     } catch (error) {
       return Promise.resolve({
         success: false,
@@ -105,7 +115,12 @@ export class VectorOperationsHealthCheck implements HealthCheck {
     }
   }
 
-  private testEmbeddingStorage(): Promise<{ success: boolean; duration: number; message: string; storedCount?: number }> {
+  private testEmbeddingStorage(): Promise<{
+    success: boolean;
+    duration: number;
+    message: string;
+    storedCount?: number;
+  }> {
     try {
       const startTime = Date.now();
 
@@ -132,9 +147,8 @@ export class VectorOperationsHealthCheck implements HealthCheck {
         success: true,
         duration,
         message: 'Embedding storage and retrieval working correctly',
-        storedCount: 1
+        storedCount: 1,
       });
-
     } catch (error) {
       return Promise.resolve({
         success: false,
@@ -144,12 +158,21 @@ export class VectorOperationsHealthCheck implements HealthCheck {
     }
   }
 
-  private testVectorSearch(): Promise<{ success: boolean; duration: number; message: string; searchResults?: number }> {
+  private testVectorSearch(): Promise<{
+    success: boolean;
+    duration: number;
+    message: string;
+    searchResults?: number;
+  }> {
     try {
       const startTime = Date.now();
 
       // Test search functionality - this may return empty results in empty databases
-      const searchResults = this.vectorOps.searchSimilar(new Array<number>(384).fill(0.1), undefined, 5);
+      const searchResults = this.vectorOps.searchSimilar(
+        new Array<number>(384).fill(0.1),
+        undefined,
+        5
+      );
 
       const duration = Date.now() - startTime;
 
@@ -159,9 +182,8 @@ export class VectorOperationsHealthCheck implements HealthCheck {
         success: true,
         duration,
         message: `Vector search operational (found ${searchResults.length} results)`,
-        searchResults: searchResults.length
+        searchResults: searchResults.length,
       });
-
     } catch (error) {
       return Promise.resolve({
         success: false,
@@ -176,12 +198,12 @@ export class VectorOperationsHealthCheck implements HealthCheck {
       const stats = this.vectorOps.getStats();
       return {
         totalVectors: stats.totalVectors,
-        message: `System has ${stats.totalVectors} vectors stored (${stats.embeddingModel}, ${stats.dimensions} dimensions)`
+        message: `System has ${stats.totalVectors} vectors stored (${stats.embeddingModel}, ${stats.dimensions} dimensions)`,
       };
     } catch (error) {
       return {
         totalVectors: 0,
-        message: `Failed to get system stats: ${error instanceof Error ? error.message : 'Unknown error'}`
+        message: `Failed to get system stats: ${error instanceof Error ? error.message : 'Unknown error'}`,
       };
     }
   }

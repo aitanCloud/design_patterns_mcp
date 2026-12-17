@@ -12,6 +12,7 @@ import {
 } from './types.js';
 import { DatabaseManager } from '../services/database-manager.js';
 import { logger } from '../services/logger.js';
+import { toError } from '../utils/type-guards.js';
 
 interface ConnectivityTestResult {
   test_value: number;
@@ -105,7 +106,7 @@ export class DatabaseHealthCheck implements HealthCheck {
         `Database health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         duration,
         { error: error instanceof Error ? error.message : String(error) },
-        error instanceof Error ? error : new Error(String(error)),
+        toError(error),
         HealthCheckSeverity.CRITICAL,
         this.tags
       );
@@ -140,7 +141,7 @@ export class DatabaseHealthCheck implements HealthCheck {
       return Promise.resolve({
         success: false,
         message: `Database connectivity test failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error: error instanceof Error ? error : new Error(String(error)),
+        error: toError(error),
       });
     }
   }
@@ -159,7 +160,7 @@ export class DatabaseHealthCheck implements HealthCheck {
         this.db.queryOne<PerformanceTestResult>(query);
         durations.push(Date.now() - startTime);
       } catch (error) {
-        const cause = error instanceof Error ? error : new Error(String(error));
+        const cause = toError(error);
         failedQueries.push({ query, error: cause.message });
         logger.warn('database-health-check', `Probe query failed: ${query}`, cause);
       }

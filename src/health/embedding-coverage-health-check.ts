@@ -16,6 +16,7 @@
 import { HealthCheck, HealthCheckResult, HealthStatus, HealthCheckSeverity } from './types.js';
 import type { DatabaseManager } from '../services/database-manager.js';
 import type { VectorOperationsService } from '../services/vector-operations.js';
+import { toError } from '../utils/type-guards.js';
 
 export const DEFAULT_COVERAGE_THRESHOLD = 0.95;
 export const DEGRADED_COVERAGE_THRESHOLD = 0.5;
@@ -123,7 +124,7 @@ export class EmbeddingCoverageHealthCheck implements HealthCheck {
         duration: Date.now() - startTime,
         severity: HealthCheckSeverity.HIGH,
         tags: this.tags,
-        error: error instanceof Error ? error : new Error(String(error)),
+        error: toError(error),
       };
     }
   }

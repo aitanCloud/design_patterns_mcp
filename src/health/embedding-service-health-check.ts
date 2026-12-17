@@ -5,6 +5,7 @@
 
 import { HealthCheck, HealthStatus, HealthCheckResult, HealthCheckSeverity } from './types.js';
 import { EmbeddingServiceAdapter } from '../adapters/embedding-service-adapter.js';
+import { toError } from '../utils/type-guards.js';
 
 export class EmbeddingServiceHealthCheck implements HealthCheck {
   name = 'embedding-service';
@@ -29,12 +30,14 @@ export class EmbeddingServiceHealthCheck implements HealthCheck {
           timestamp: new Date().toISOString(),
           duration: Date.now() - startTime,
           severity: HealthCheckSeverity.HIGH,
-          tags: this.tags
+          tags: this.tags,
         };
       }
 
       // Test actual embedding generation
-      const testEmbedding = await this.embeddingAdapter.generateEmbedding('test pattern for health check');
+      const testEmbedding = await this.embeddingAdapter.generateEmbedding(
+        'test pattern for health check'
+      );
 
       if (!testEmbedding || testEmbedding.length === 0) {
         return {
@@ -44,7 +47,7 @@ export class EmbeddingServiceHealthCheck implements HealthCheck {
           timestamp: new Date().toISOString(),
           duration: Date.now() - startTime,
           severity: HealthCheckSeverity.HIGH,
-          tags: this.tags
+          tags: this.tags,
         };
       }
 
@@ -62,10 +65,10 @@ export class EmbeddingServiceHealthCheck implements HealthCheck {
           model: strategyInfo?.model,
           dimensions: strategyInfo?.dimensions,
           embeddingLength: testEmbedding.length,
-          circuitBreakerStats: this.embeddingAdapter.getCircuitBreakerStats()
+          circuitBreakerStats: this.embeddingAdapter.getCircuitBreakerStats(),
         },
         severity: HealthCheckSeverity.HIGH,
-        tags: this.tags
+        tags: this.tags,
       };
     } catch (error) {
       return {
@@ -74,9 +77,9 @@ export class EmbeddingServiceHealthCheck implements HealthCheck {
         message: `Embedding service check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
         timestamp: new Date().toISOString(),
         duration: Date.now() - startTime,
-        error: error instanceof Error ? error : new Error(String(error)),
+        error: toError(error),
         severity: HealthCheckSeverity.HIGH,
-        tags: this.tags
+        tags: this.tags,
       };
     }
   }

@@ -3,8 +3,15 @@
  * Monitors LLM service availability and basic operations
  */
 
-import { HealthCheck, HealthCheckResult, HealthStatus, HealthUtils, HealthCheckSeverity } from './types.js';
+import {
+  HealthCheck,
+  HealthCheckResult,
+  HealthStatus,
+  HealthUtils,
+  HealthCheckSeverity,
+} from './types.js';
 import { LLMBridgeService } from '../services/llm-bridge.js';
+import { toError } from '../utils/type-guards.js';
 
 export class LLMBridgeHealthCheck implements HealthCheck {
   name = 'llm-bridge';
@@ -47,7 +54,7 @@ export class LLMBridgeHealthCheck implements HealthCheck {
             provider: healthStatus.provider,
             model: healthStatus.model,
             lastTest: healthStatus.lastTest?.toISOString(),
-            responseTime: duration
+            responseTime: duration,
           },
           undefined,
           HealthCheckSeverity.LOW,
@@ -63,14 +70,13 @@ export class LLMBridgeHealthCheck implements HealthCheck {
             provider: healthStatus.provider,
             model: healthStatus.model,
             error: healthStatus.error,
-            lastTest: healthStatus.lastTest?.toISOString()
+            lastTest: healthStatus.lastTest?.toISOString(),
           },
-            new Error(healthStatus.error ?? 'LLM service unhealthy'),
+          new Error(healthStatus.error ?? 'LLM service unhealthy'),
           HealthCheckSeverity.MEDIUM,
           this.tags
         );
       }
-
     } catch (error) {
       const duration = Date.now() - startTime;
       return HealthUtils.createResult(
@@ -80,9 +86,9 @@ export class LLMBridgeHealthCheck implements HealthCheck {
         duration,
         {
           error: error instanceof Error ? error.message : String(error),
-          configured: !!this.llmBridge
+          configured: !!this.llmBridge,
         },
-        error instanceof Error ? error : new Error(String(error)),
+        toError(error),
         HealthCheckSeverity.MEDIUM,
         this.tags
       );

@@ -12,6 +12,7 @@ import {
   VectorStats,
 } from '../models/vector.js';
 import { logger } from './logger.js';
+import { toError } from '../utils/type-guards.js';
 
 interface CompressionStats {
   originalSize: number;
@@ -233,11 +234,7 @@ export class VectorOperationsService {
 
       logger.info('vector-operations', 'Vector index created successfully');
     } catch (error) {
-      logger.error(
-        'vector-operations',
-        'Failed to create vector index',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('vector-operations', 'Failed to create vector index', toError(error));
       throw error;
     }
   }
@@ -296,7 +293,7 @@ export class VectorOperationsService {
       logger.error(
         'vector-operations',
         `Failed to store embedding for pattern ${patternId}`,
-        error instanceof Error ? error : new Error(String(error))
+        toError(error)
       );
       throw error;
     }
@@ -334,7 +331,7 @@ export class VectorOperationsService {
       logger.error(
         'vector-operations',
         `Failed to retrieve embedding for pattern ${patternId}`,
-        error instanceof Error ? error : new Error(String(error))
+        toError(error)
       );
       return null;
     }
@@ -358,7 +355,7 @@ export class VectorOperationsService {
       logger.error(
         'vector-operations',
         `Failed to delete embedding for pattern ${patternId}`,
-        error instanceof Error ? error : new Error(String(error))
+        toError(error)
       );
       throw error;
     }
@@ -384,11 +381,7 @@ export class VectorOperationsService {
       // Fallback to linear search (backward compatibility)
       return this.linearVectorSearch(queryEmbedding, filters, maxResults);
     } catch (error) {
-      logger.error(
-        'vector-operations',
-        'Vector search failed',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('vector-operations', 'Vector search failed', toError(error));
       throw error;
     }
   }
@@ -634,7 +627,7 @@ export class VectorOperationsService {
       logger.error(
         'vector-operations',
         `Filter check failed for pattern ${patternId}`,
-        error instanceof Error ? error : new Error(String(error))
+        toError(error)
       );
       return false;
     }
@@ -723,11 +716,7 @@ export class VectorOperationsService {
         averageSimilarity: 0.5, // Default value
       };
     } catch (error) {
-      logger.error(
-        'vector-operations',
-        'Failed to get vector stats',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('vector-operations', 'Failed to get vector stats', toError(error));
       throw error;
     }
   }
@@ -745,11 +734,7 @@ export class VectorOperationsService {
 
       logger.info('vector-operations', 'All embeddings cleared');
     } catch (error) {
-      logger.error(
-        'vector-operations',
-        'Failed to clear embeddings',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('vector-operations', 'Failed to clear embeddings', toError(error));
       throw error;
     }
   }
@@ -786,11 +771,7 @@ export class VectorOperationsService {
 
       logger.info('vector-operations', `Rebuilt embeddings for ${embeddings.length} patterns`);
     } catch (error) {
-      logger.error(
-        'vector-operations',
-        'Failed to rebuild embeddings',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('vector-operations', 'Failed to rebuild embeddings', toError(error));
       throw error;
     }
   }
@@ -835,11 +816,7 @@ export class VectorOperationsService {
         patterns: cluster.patterns.map(p => p.id),
       }));
     } catch (error) {
-      logger.error(
-        'vector-operations',
-        'Failed to calculate clusters',
-        error instanceof Error ? error : new Error(String(error))
-      );
+      logger.error('vector-operations', 'Failed to calculate clusters', toError(error));
       throw error;
     }
   }

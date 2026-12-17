@@ -1,3 +1,4 @@
+import { toError } from '../utils/type-guards.js';
 /**
  * Result Pattern - Functional Error Handling
  * Represents either a successful value or an error, providing type-safe error handling
@@ -56,10 +57,7 @@ export function isErr<T, E>(result: Result<T, E>): result is Failure<E> {
 /**
  * Map over a successful result
  */
-export function map<T, U, E>(
-  result: Result<T, E>,
-  fn: (value: T) => U
-): Result<U, E> {
+export function map<T, U, E>(result: Result<T, E>, fn: (value: T) => U): Result<U, E> {
   if (isOk(result)) {
     return ok(fn(result.value));
   }
@@ -69,10 +67,7 @@ export function map<T, U, E>(
 /**
  * Map over a failed result
  */
-export function mapErr<T, E, F>(
-  result: Result<T, E>,
-  fn: (error: E) => F
-): Result<T, F> {
+export function mapErr<T, E, F>(result: Result<T, E>, fn: (error: E) => F): Result<T, F> {
   if (isErr(result)) {
     return err(fn(result.error));
   }
@@ -130,10 +125,7 @@ export function unwrapOr<T, E>(result: Result<T, E>, defaultValue: T): T {
 /**
  * Unwrap a result with a lazy default value
  */
-export function unwrapOrElse<T, E>(
-  result: Result<T, E>,
-  fn: (error: E) => T
-): T {
+export function unwrapOrElse<T, E>(result: Result<T, E>, fn: (error: E) => T): T {
   if (isOk(result)) {
     return result.value;
   }
@@ -147,21 +139,19 @@ export function tryCatch<T>(fn: () => T): Result<T, Error> {
   try {
     return ok(fn());
   } catch (error) {
-    return err(error instanceof Error ? error : new Error(String(error)));
+    return err(toError(error));
   }
 }
 
 /**
  * Try to execute an async function and wrap the result
  */
-export async function tryCatchAsync<T>(
-  fn: () => Promise<T>
-): Promise<Result<T, Error>> {
+export async function tryCatchAsync<T>(fn: () => Promise<T>): Promise<Result<T, Error>> {
   try {
     const value = await fn();
     return ok(value);
   } catch (error) {
-    return err(error instanceof Error ? error : new Error(String(error)));
+    return err(toError(error));
   }
 }
 

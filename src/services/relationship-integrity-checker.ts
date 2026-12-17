@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { DatabaseManager } from '../services/database-manager.js';
 import { logger } from '../services/logger.js';
-import { isObject } from '../utils/type-guards.js';
+import { toError, isObject } from '../utils/type-guards.js';
 import { resolvePatternsPath } from '../core/path-resolver.js';
 import { extractPatternEntries } from '../utils/pattern-schema-validation.js';
 
@@ -154,7 +154,7 @@ export class RelationshipIntegrityChecker {
 
       return Promise.resolve(result);
     } catch (error) {
-      const failure = error instanceof Error ? error : new Error(String(error));
+      const failure = toError(error);
       logger.error('integrity-checker', 'Integrity check failed', failure);
       return Promise.reject(failure);
     }
@@ -227,7 +227,7 @@ export class RelationshipIntegrityChecker {
       logger.warn(
         'integrity-checker',
         `Cannot read patterns directory ${this.patternsPath}; broken references will show file 'Unknown'`,
-        error instanceof Error ? error : new Error(String(error))
+        toError(error)
       );
       return map;
     }
@@ -250,7 +250,7 @@ export class RelationshipIntegrityChecker {
         logger.warn(
           'integrity-checker',
           `Skipping unreadable pattern file ${file}`,
-          error instanceof Error ? error : new Error(String(error))
+          toError(error)
         );
       }
     }

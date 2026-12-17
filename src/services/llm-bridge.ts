@@ -5,7 +5,7 @@
 import { DatabaseManager } from './database-manager.js';
 import { logger } from './logger.js';
 import { parseTags, parseArrayProperty } from '../utils/parse-tags.js';
-import { isObject, isTypedArray, isString, isNumber } from '../utils/type-guards.js';
+import { toError, isObject, isTypedArray, isString, isNumber } from '../utils/type-guards.js';
 import type { Pattern } from '../models/pattern.js';
 
 export interface LLMConfig {
@@ -187,7 +187,7 @@ export class LLMBridgeService {
       const response = await Promise.resolve(this.callLLM(llmRequest));
       return this.parseAnalysisResponse(response.content);
     } catch (error) {
-      logger.error('llm-bridge', 'Pattern analysis failed', error instanceof Error ? error : new Error(String(error)));
+      logger.error('llm-bridge', 'Pattern analysis failed', toError(error));
       return this.getFallbackAnalysis(request);
     }
   }
@@ -207,7 +207,7 @@ export class LLMBridgeService {
       const response = await Promise.resolve(this.callLLM({ prompt, format: 'markdown' }));
       return response.content;
     } catch (error) {
-      logger.error('llm-bridge', 'Implementation guidance generation failed', error instanceof Error ? error : new Error(String(error)));
+      logger.error('llm-bridge', 'Implementation guidance generation failed', toError(error));
       return this.getFallbackImplementationGuidance(patternName, language);
     }
   }
@@ -229,7 +229,7 @@ export class LLMBridgeService {
 
       return response.content;
     } catch (error) {
-      logger.error('llm-bridge', 'Pattern relationship explanation failed', error instanceof Error ? error : new Error(String(error)));
+      logger.error('llm-bridge', 'Pattern relationship explanation failed', toError(error));
       return this.getFallbackRelationshipExplanation(pattern1, pattern2);
     }
   }
@@ -250,7 +250,7 @@ export class LLMBridgeService {
 
       return this.parseCodeExampleResponse(response.content);
     } catch (error) {
-      logger.error('llm-bridge', 'Code example generation failed', error instanceof Error ? error : new Error(String(error)));
+      logger.error('llm-bridge', 'Code example generation failed', toError(error));
       return this.getFallbackCodeExample(patternName, language);
     }
   }
@@ -275,7 +275,7 @@ export class LLMBridgeService {
       logger.warn('llm-bridge', 'Invalid enhancement format received from LLM');
       return baseRecommendations;
     } catch (error) {
-      logger.error('llm-bridge', 'Recommendation enhancement failed', error instanceof Error ? error : new Error(String(error)));
+      logger.error('llm-bridge', 'Recommendation enhancement failed', toError(error));
       return baseRecommendations;
     }
   }
@@ -474,7 +474,7 @@ Respond with enhanced recommendations in the same JSON format, maintaining all e
 
       return response;
     } catch (error) {
-      logger.error('llm-bridge', 'LLM call failed', error instanceof Error ? error : new Error(String(error)));
+      logger.error('llm-bridge', 'LLM call failed', toError(error));
       throw error;
     }
   }
@@ -577,7 +577,7 @@ Respond with enhanced recommendations in the same JSON format, maintaining all e
       logger.warn('llm-bridge', 'LLM response format invalid, using fallback');
       return this.getFallbackAnalysis({ problemDescription: 'Invalid response format' });
     } catch (error) {
-      logger.error('llm-bridge', 'Failed to parse LLM response', error instanceof Error ? error : new Error(String(error)));
+      logger.error('llm-bridge', 'Failed to parse LLM response', toError(error));
       return this.getFallbackAnalysis({ problemDescription: 'Unknown' });
     }
   }

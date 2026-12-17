@@ -8,6 +8,7 @@ import { EmbeddingServiceAdapter } from '../adapters/embedding-service-adapter.j
 import { VectorSearchResult } from '../models/vector.js';
 import { logger } from './logger.js';
 import { simpleHashEmbedding } from '../strategies/embedding-strategy.js';
+import { toError } from '../utils/type-guards.js';
 
 interface SemanticSearchConfig {
   modelName: string;
@@ -102,9 +103,7 @@ export class SemanticSearchService {
 
     try {
       // Expand query if enabled
-      const queries = this.config.useQueryExpansion
-        ? this.expandQuery(query.text)
-        : [query.text];
+      const queries = this.config.useQueryExpansion ? this.expandQuery(query.text) : [query.text];
 
       // Generate embeddings for all query variations
       const queryEmbeddings = await Promise.all(queries.map(q => this.generateEmbedding(q)));
@@ -158,7 +157,7 @@ export class SemanticSearchService {
 
       return searchResults;
     } catch (error) {
-      logger.error('semantic-search', 'Semantic search failed', error instanceof Error ? error : new Error(String(error)));
+      logger.error('semantic-search', 'Semantic search failed', toError(error));
       throw error;
     }
   }
@@ -176,7 +175,11 @@ export class SemanticSearchService {
       // Use the embedding adapter to generate embeddings with the same strategy
       return await this.embeddingAdapter.generateEmbedding(text);
     } catch (error) {
-      logger.error('semantic-search', 'Failed to generate embedding in semantic search', error instanceof Error ? error : new Error(String(error)));
+      logger.error(
+        'semantic-search',
+        'Failed to generate embedding in semantic search',
+        toError(error)
+      );
 
       // Fallback to simple hash-based embedding if adapter fails
       return this.generateFallbackEmbedding(text);
@@ -272,7 +275,10 @@ export class SemanticSearchService {
   /**
    * Re-rank search results using additional criteria
    */
-  private reRankResults(results: VectorSearchResult[], originalQuery: string): VectorSearchResult[] {
+  private reRankResults(
+    results: VectorSearchResult[],
+    originalQuery: string
+  ): VectorSearchResult[] {
     // Enhanced ranking based on multiple factors
     return results
       .map(result => {
@@ -329,7 +335,7 @@ export class SemanticSearchService {
       // Store in database (would be implemented)
       logger.debug('semantic-search', 'Search analytics', analytics);
     } catch (error) {
-      logger.error('semantic-search', 'Failed to log search analytics', error instanceof Error ? error : new Error(String(error)));
+      logger.error('semantic-search', 'Failed to log search analytics', toError(error));
     }
   }
 
@@ -406,7 +412,7 @@ export class SemanticSearchService {
       // Remove duplicates and limit results
       return [...new Set(suggestions)].slice(0, limit);
     } catch (error) {
-      logger.error('semantic-search', 'Failed to get search suggestions', error instanceof Error ? error : new Error(String(error)));
+      logger.error('semantic-search', 'Failed to get search suggestions', toError(error));
       return [];
     }
   }
@@ -448,7 +454,7 @@ export class SemanticSearchService {
         searchTrends: {},
       };
     } catch (error) {
-      logger.error('semantic-search', 'Failed to get search stats', error instanceof Error ? error : new Error(String(error)));
+      logger.error('semantic-search', 'Failed to get search stats', toError(error));
       throw error;
     }
   }
@@ -464,7 +470,11 @@ export class SemanticSearchService {
         const queryResults = await this.search(query);
         results.push(queryResults);
       } catch (error) {
-        logger.error('semantic-search', `Batch search failed for query "${query.text}"`, error instanceof Error ? error : new Error(String(error)));
+        logger.error(
+          'semantic-search',
+          `Batch search failed for query "${query.text}"`,
+          toError(error)
+        );
         results.push([]);
       }
     }
@@ -475,7 +485,10 @@ export class SemanticSearchService {
   /**
    * Advanced search with boolean operators
    */
-  async advancedSearch(query: string, _operators: Record<string, unknown>): Promise<SearchResult[]> {
+  async advancedSearch(
+    query: string,
+    _operators: Record<string, unknown>
+  ): Promise<SearchResult[]> {
     // Parse boolean query (AND, OR, NOT)
     const parsedQuery = this.parseBooleanQuery(query);
 
@@ -555,7 +568,10 @@ export class SemanticSearchService {
    * Compress context for large result sets
    * Reduces redundancy and highlights most relevant information
    */
-  compressContext(results: SearchResult[], maxTokens: number = 1000): {
+  compressContext(
+    results: SearchResult[],
+    maxTokens: number = 1000
+  ): {
     compressedResults: SearchResult[];
     compressionRatio: number;
     preservedInfo: string[];
@@ -586,15 +602,21 @@ export class SemanticSearchService {
 
     // Compress remaining results with diversity preservation
     const remainingResults = sortedResults.slice(1);
-    const diverseResults = this.selectDiverseResults(remainingResults, Math.min(5, remainingResults.length));
+    const diverseResults = this.selectDiverseResults(
+      remainingResults,
+      Math.min(5, remainingResults.length)
+    );
 
     for (let i = 0; i < diverseResults.length; i++) {
       const result = diverseResults[i];
       const availableTokens = targetTokens - currentTokens;
-      
+
       if (availableTokens <= 50) break;
 
-      const compressedResult = this.compressSingleResult(result, availableTokens / (diverseResults.length - i));
+      const compressedResult = this.compressSingleResult(
+        result,
+        availableTokens / (diverseResults.length - i)
+      );
       compressedResults.push(compressedResult);
       currentTokens += this.estimateTokens(compressedResult);
       preservedInfo.push(`Result ${i + 2} compressed to key points`);
@@ -614,12 +636,15 @@ export class SemanticSearchService {
    */
   private compressSingleResult(result: SearchResult, maxTokens: number): SearchResult {
     const compressed: SearchResult = { ...result };
-    
+
     // Compress description to key points
     if (result.pattern.description && result.pattern.description.length > 200) {
       compressed.pattern = {
         ...result.pattern,
-        description: this.extractKeyPoints(result.pattern.description, Math.max(100, maxTokens / 4)),
+        description: this.extractKeyPoints(
+          result.pattern.description,
+          Math.max(100, maxTokens / 4)
+        ),
       };
     }
 
@@ -676,7 +701,7 @@ export class SemanticSearchService {
    */
   private extractKeyPoints(text: string, maxLength: number): string {
     const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 0);
-    
+
     if (sentences.length <= 2) {
       return text.length > maxLength ? text.substring(0, maxLength - 3) + '...' : text;
     }
@@ -689,7 +714,7 @@ export class SemanticSearchService {
 
     // Select top sentences within length limit
     scoredSentences.sort((a, b) => b.score - a.score);
-    
+
     let result = '';
     for (const { sentence } of scoredSentences) {
       if (result.length + sentence.length + 2 <= maxLength) {
@@ -711,8 +736,17 @@ export class SemanticSearchService {
 
     // Boost for sentences with important keywords
     const importantKeywords = [
-      'pattern', 'design', 'structure', 'architecture', 'implement',
-      'benefit', 'advantage', 'use', 'when', 'because', 'purpose'
+      'pattern',
+      'design',
+      'structure',
+      'architecture',
+      'implement',
+      'benefit',
+      'advantage',
+      'use',
+      'when',
+      'because',
+      'purpose',
     ];
 
     for (const keyword of importantKeywords) {
@@ -789,7 +823,4 @@ export class SemanticSearchService {
   }
 }
 
-
-
 // Factory function
-
