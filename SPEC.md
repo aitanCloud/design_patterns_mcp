@@ -143,6 +143,14 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   and never flushed at exit, so most warnings (skipped catalog files, malformed examples, model
   load failures) were lost, and both ignored `LOG_LEVEL`. Pinned by
   `tests/unit/logger-delivery.test.ts`.
+- **BR-20** The multi-level cache (`src/services/multi-level-cache.ts`; not wired into a request
+  path, §11) is best-effort but never silent: every L2 (Redis) and L3 (SQLite) failure (setup,
+  connect, read, write, delete, clear, stats, shutdown, an unreadable stored entry) is logged as
+  a warning naming the level, the operation, the key where there is one, and the cause, and the
+  call still answers from the other levels. L2 enabled without the `redis` or `ioredis` package
+  is logged once as "L2 disabled". An L3 whose table setup fails is switched off, so later calls
+  do not fail again on the missing table. Before, each of these was an empty `catch`. Pinned by
+  `tests/unit/multi-level-cache-failures.test.ts`.
 
 ## 5. Functional requirements
 
@@ -208,6 +216,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   stdio channel and must carry only JSON-RPC). Every text log line has one format
   (`formatTextLogLine` in `src/strategies/logging-strategy.ts`) and is colourised only on a
   TTY; a rethrown error keeps the original as `cause`. Accept: `tests/unit/log-line-format.test.ts`.
+  A caught value becomes an `Error` through one helper, `toError` (`src/utils/type-guards.ts`;
+  `tests/unit/to-error.test.ts`). Log lines are written at once and follow `LOG_LEVEL` (BR-19).
 - Performance: keyword search answers in well under 1 s on the full catalog
   (`tests/performance/`).
 

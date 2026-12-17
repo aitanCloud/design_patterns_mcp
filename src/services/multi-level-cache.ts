@@ -16,6 +16,7 @@
 
 import { DatabaseManager } from './database-manager.js';
 import { TelemetryService } from './telemetry-service.js';
+import { logger } from './logger.js';
 import {
   CacheEntry,
   MultiLevelCacheConfig,
@@ -28,7 +29,7 @@ import {
 } from '../types/cache-types.js';
 import { Pattern } from '../models/pattern.js';
 import { SearchResult } from '../repositories/interfaces.js';
-import { isPatternData, isTypedArray, isNumber, isObject } from '../utils/type-guards.js';
+import { toError, isPatternData, isTypedArray, isNumber, isObject } from '../utils/type-guards.js';
 
 const DEFAULT_CONFIG: MultiLevelCacheConfig = {
   l1: {
@@ -158,7 +159,7 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
     }
 
     if (this.config.l2.enabled) {
-      this.initializeRedis().catch(() => {});
+      this.initializeRedis().catch((error: unknown) => this.reportFailure('L2', 'setup', error));
     }
   }
 
@@ -175,6 +176,10 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
           const ioredisModule = await import('ioredis');
           Redis = ioredisModule.default;
         } catch {
+          logger.warn(
+            'multi-level-cache',
+            'L2 disabled: l2.enabled is set but neither the redis nor the ioredis package is installed'
+          );
           return;
         }
       }
@@ -203,8 +208,9 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
         } catch {
           try {
             await (client as { ping?: () => Promise<string> }).ping?.();
-          } catch {
+          } catch (error) {
             this.redisConnected = false;
+            this.reportFailure('L2', 'connect', error);
             return;
           }
         }
@@ -212,8 +218,9 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
         this.redisClient = client;
         this.redisConnected = true;
       }
-    } catch {
+    } catch (error) {
       this.redisConnected = false;
+      this.reportFailure('L2', 'setup', error);
     }
   }
 
@@ -252,8 +259,10 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
       `;
 
       db.execute(createIndexSQL);
-    } catch {
-      // Best-effort initialization; L3 remains unavailable if setup fails.
+    } catch (error) {
+      // L3 stays off: without its table every later call would fail again.
+      this.db = null;
+      this.reportFailure('L3', 'setup', error);
     }
   }
 
@@ -288,14 +297,31 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
     }
   }
 
-  private decompressSync(data: CompressedData): unknown {
+  private decompressSync(data: CompressedData, key: string): unknown {
     try {
       const bytes = Buffer.from(data.compressed);
       const jsonString = new TextDecoder().decode(bytes);
       return JSON.parse(jsonString);
-    } catch {
+    } catch (error) {
+      logger.warn(
+        'multi-level-cache',
+        `L3 entry unreadable for key "${key}"; treated as a miss`,
+        toError(error)
+      );
       return null;
     }
+  }
+
+  /**
+   * Log a best-effort L2/L3 failure (SPEC BR-20). The caller carries on with the other levels.
+   */
+  private reportFailure(level: CacheLevel, operation: string, error: unknown, key?: string): void {
+    const subject = key === undefined ? '' : ` for key "${key}"`;
+    logger.warn(
+      'multi-level-cache',
+      `${level} ${operation} failed${subject}; continuing without it`,
+      toError(error)
+    );
   }
 
   private recordTelemetry(key: string, hit: boolean, _level: CacheLevel, _latencyMs: number): void {
@@ -411,7 +437,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
       this.metrics.levelStats.L2.hits++;
 
       return { data: parsedData as T, level: 'L2', latencyMs: Date.now() - startTime };
-    } catch {
+    } catch (error) {
+      this.reportFailure('L2', 'read', error, key);
       this.metrics.levelStats.L2.misses++;
       return { data: null, level: 'L2', latencyMs: Date.now() - startTime };
     }
@@ -453,7 +480,7 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
         compressedSize: (row.data as ArrayBuffer).byteLength,
       };
 
-      const data = this.decompressSync(compressedData);
+      const data = this.decompressSync(compressedData, key);
 
       if (!data) {
         this.metrics.levelStats.L3.misses++;
@@ -476,7 +503,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
       this.db.execute(updateAccessSQL, [(row.access_count as number) + 1, Date.now(), key]);
 
       return { data: data as T, level: 'L3', latencyMs: Date.now() - startTime };
-    } catch {
+    } catch (error) {
+      this.reportFailure('L3', 'read', error, key);
       this.metrics.levelStats.L3.misses++;
       return { data: null, level: 'L3', latencyMs: Date.now() - startTime };
     }
@@ -546,8 +574,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
       } else if (typeof setAsync === 'function') {
         await setAsync.call(this.redisClient, prefixedKey, serialized, 'EX', ttlSeconds);
       }
-    } catch {
-      // Ignore L2 write failures and continue with other cache levels.
+    } catch (error) {
+      this.reportFailure('L2', 'write', error, key);
     }
   }
 
@@ -582,8 +610,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
         ttl,
         Date.now(),
       ]);
-    } catch {
-      // Ignore L3 write failures and keep best-effort caching semantics.
+    } catch (error) {
+      this.reportFailure('L3', 'write', error, key);
     }
   }
 
@@ -607,8 +635,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
         } else if (typeof deleteAsync === 'function') {
           await deleteAsync.call(this.redisClient, prefixedKey);
         }
-      } catch {
-        // Ignore L2 delete failures and continue deleting from other levels.
+      } catch (error) {
+        this.reportFailure('L2', 'delete', error, key);
       }
     }
 
@@ -616,8 +644,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
       try {
         const deleteSQL = `DELETE FROM ${this.getSafeL3TableName()} WHERE key = ?`;
         this.db.execute(deleteSQL, [key]);
-      } catch {
-        // Ignore L3 delete failures and keep best-effort semantics.
+      } catch (error) {
+        this.reportFailure('L3', 'delete', error, key);
       }
     }
 
@@ -639,8 +667,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
         } else if (typeof flushdbAsync === 'function') {
           await flushdbAsync.call(this.redisClient);
         }
-      } catch {
-        // Ignore L2 clear failures and proceed with other cache levels.
+      } catch (error) {
+        this.reportFailure('L2', 'clear', error);
       }
     }
 
@@ -648,8 +676,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
       try {
         const deleteSQL = `DELETE FROM ${this.getSafeL3TableName()}`;
         this.db.execute(deleteSQL);
-      } catch {
-        // Ignore L3 clear failures and reset in-memory state anyway.
+      } catch (error) {
+        this.reportFailure('L3', 'clear', error);
       }
     }
 
@@ -738,7 +766,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
         memoryUsage: 0,
         keyCount: 0,
       };
-    } catch {
+    } catch (error) {
+      this.reportFailure('L2', 'stats', error);
       return { connected: false, pingMs: 0, memoryUsage: 0, keyCount: 0 };
     }
   }
@@ -754,7 +783,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
       const rowCount = countRow?.count ?? 0;
 
       return Promise.resolve({ tableSize: 0, rowCount, indexSize: 0 });
-    } catch {
+    } catch (error) {
+      this.reportFailure('L3', 'stats', error);
       return Promise.resolve(null);
     }
   }
@@ -902,8 +932,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
         } else if (typeof quit === 'function') {
           await quit.call(this.redisClient);
         }
-      } catch {
-        // Ignore L2 shutdown failures during cleanup.
+      } catch (error) {
+        this.reportFailure('L2', 'shutdown', error);
       }
       this.redisConnected = false;
     }
