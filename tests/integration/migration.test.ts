@@ -313,7 +313,7 @@ describe('Database Migration', () => {
     beforeEach(async () => {
       // Create a fresh in-memory database for each test
       testDbManager = new DatabaseManager({
-        filename: `:memory:${Date.now()}-${Math.random()}`,
+        filename: ':memory:', // exactly this name is in-memory (BR-6); a suffix made a file
         options: { readonly: false },
       });
       await testDbManager.initialize();
