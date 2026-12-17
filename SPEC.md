@@ -232,7 +232,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - Local: `bun install && bun run db:setup`, then `bun dist/mcp-server.js` (stdio) or
   `TRANSPORT_MODE=http`.
 - Docker: `Dockerfile` / `docker-compose.yml`, `entrypoint.sh` builds the database unless
-  `SKIP_DB_SETUP=true`.
+  `SKIP_DB_SETUP=true`. The entrypoint's log lines and the setup steps' output go to stderr, so
+  stdout carries only the exec'd server's JSON-RPC (§9); `DATA_DIR` defaults to `/app/data`.
+  Pinned by `tests/unit/docker-entrypoint.test.ts`.
 - Env vars: see README "Environment Variables" and `.env.example`. The README table is true: a
   variable it lists as working is read by the code, and one with no effect is marked "Not
   wired" (pinned by `tests/unit/readme-env-vars.test.ts`).
