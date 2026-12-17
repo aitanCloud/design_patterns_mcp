@@ -329,3 +329,17 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     Gate: `pnpm test` rc=0, 93 files / 756 tests passed; eslint 0; tsc 0.
     Foreground reviewer re-review at `9a0dd9a`: both CLI breaks reproduced RED then GREEN, no
     findings, `VERDICT: APPROVE`.
+- 2026-12-17 (UPG-202612173a7d), third upgrade cycle:
+  - `cab85bc` §9 Security: eslint 10.17.0, typescript-eslint 8.76.0, rimraf 6.1.5; `bun audit`
+    0 -> 0 (322 -> 318 packages checked).
+  - `7761512` BR-17: telemetry timer unref'd, `dispose()`, no import-time instance. The gate's
+    `MaxListenersExceededWarning` 1 -> 0.
+  - `07adad2` BR-18: the bin starts through a symlink; stdin EOF shuts down gracefully (§11
+    question resolved).
+  - `fb774b8` BR-19, §9: loggers write each line at once and honour `LOG_LEVEL`; one
+    `parseLogLevel` replaces the container's ternary.
+  - `0911871` §9: one `toError` replaces 63 inline copies in 18 files (ast-grep count 63 -> 0
+    outside the helper). Migration "already exists" detection reads the error message directly.
+  - `ba7e5b7` BR-20: multi-level cache failures logged; a failed L3 setup switches L3 off.
+  - Gate RED proof (D7): `isMainModule` mutated back to the `file://` string compare ->
+    `pnpm test` rc=1, `Tests 3 failed | 781 passed`; restored -> rc=0, 97 files, 784 passed.
