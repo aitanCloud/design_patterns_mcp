@@ -1,8 +1,27 @@
 /**
  * Canonical path resolution for runtime, build, CLI, and tests.
  */
+import { realpathSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+
+/**
+ * Whether the module at `moduleUrl` is the script this process was started with (SPEC BR-18).
+ * Compares real paths, so a bin started through a symlink (how npm and npx install bins) or from
+ * a path with URL-escaped characters still counts. A missing or unresolvable `argv1` is false.
+ */
+export function isMainModule(
+  moduleUrl: string,
+  argv1: string | undefined = process.argv[1]
+): boolean {
+  if (!argv1) return false;
+  try {
+    return realpathSync(fileURLToPath(moduleUrl)) === realpathSync(argv1);
+  } catch {
+    // argv[1] names no file (e.g. `node -e`): this module cannot be the entry script.
+    return false;
+  }
+}
 
 export interface ProjectPaths {
   projectRoot: string;

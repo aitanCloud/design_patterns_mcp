@@ -126,6 +126,14 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   imported it never exited on its own, and every instance added a listener that was never
   removed (the gate's `MaxListenersExceededWarning`). Pinned by
   `tests/unit/telemetry-service-lifecycle.test.ts`.
+- **BR-18** The server runs however it is launched and stops cleanly when its stdio client goes
+  away. `isMainModule` (`src/core/path-resolver.ts`) compares real paths, so the bin started
+  through a symlink (npm and npx install bins as symlinks) or from a path with URL-escaped
+  characters runs `main()`; before, it compared `import.meta.url` with `file://<argv[1]>` and
+  such a launch exited 0 without starting. In stdio mode, stdin EOF runs the same graceful
+  shutdown as SIGTERM (database closed and written back per BR-6, "Server stopped" logged) and
+  exits 0; the shutdown runs once even if a signal follows. Pinned by
+  `tests/unit/server-entrypoint.test.ts`.
 
 ## 5. Functional requirements
 
@@ -231,10 +239,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   runtime. If they differ (e.g. stored `simple-hash`, runtime Transformers.js), semantic scores are
   meaningless. Should the server compare the stored model name with the runtime one and refuse
   semantic search on a mismatch, or re-embed?
-- OPEN QUESTION: in stdio mode the process does not exit when stdin reaches EOF (it waits for
-  the client's signal). The MCP spec has the client close stdin and then send SIGTERM, so this is
-  compliant, but exiting on EOF would be friendlier to clients that only close the pipe.
-
+- Resolved 2026-12-17 (BR-18): the stdio server did not exit on stdin EOF. The cause was the
+  telemetry timer (BR-17), not a choice; it now shuts down gracefully on EOF, which the MCP
+  stdio shutdown sequence (close stdin, then SIGTERM) expects first.
 - OPEN QUESTION: five documented settings have no effect. `CACHE_MAX_SIZE` and `CACHE_TTL` are
   never read; `ENABLE_GRAPH_AUGMENTATION`, `EMBEDDING_COMPRESSION` and `ENABLE_MULTI_LEVEL_CACHE`
   are parsed by `MCPServerConfigBuilder` into config fields that nothing consumes. The

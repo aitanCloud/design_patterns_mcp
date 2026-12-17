@@ -39,7 +39,7 @@ import { formatPatternDetailsText } from './mcp/pattern-details-formatter.js';
 import { formatHealthReportText } from './mcp/health-formatter.js';
 import { startHttpServer } from './mcp/http-transport.js';
 import type { PatternRow, PatternImplementation, CountResult } from './mcp/types.js';
-import { resolvePatternsPath } from './core/path-resolver.js';
+import { isMainModule, resolvePatternsPath } from './core/path-resolver.js';
 import { HealthCheckService } from './health/health-check-service.js';
 import { HealthStatus } from './health/types.js';
 import { DatabaseHealthCheck } from './health/database-health-check.js';
@@ -677,8 +677,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Graceful shutdown
+  // Graceful shutdown, run at most once (a client may close stdin and then send SIGTERM).
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info('main', `Received ${signal}, shutting down gracefully`);
     try {
       await server.stop();
@@ -713,10 +716,25 @@ async function main(): Promise<void> {
       process.exit(1);
     });
   });
+
+  // SPEC BR-18: in stdio mode the client closing stdin ends the session, so the server shuts
+  // down the same way as on SIGTERM (database closed and written back) instead of lingering.
+  if ((config.transportMode ?? 'stdio') !== 'http') {
+    process.stdin.once('end', () => {
+      shutdown('stdin EOF').catch((error: unknown) => {
+        logger.error(
+          'main',
+          'Error during stdin EOF shutdown',
+          error instanceof Error ? error : new Error(String(error))
+        );
+        process.exit(1);
+      });
+    });
+  }
 }
 
-// Run if this is the main module
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run if this is the main module (real paths: npm/npx start bins through a symlink, BR-18)
+if (isMainModule(import.meta.url)) {
   main().catch(error => {
     logger.error('main', 'Fatal error', error instanceof Error ? error : new Error(String(error)));
     process.exit(1);

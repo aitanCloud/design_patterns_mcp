@@ -1,0 +1,102 @@
+/**
+ * SPEC BR-18: the server entrypoint runs however it is launched, and stops cleanly when its
+ * stdio client goes away.
+ * - `isMainModule` compares real paths, so a bin started through a symlink (npm/npx install
+ *   bins as symlinks) or from a path with URL-escaped characters still runs `main()`.
+ * - In stdio mode, stdin EOF runs the same graceful shutdown as SIGTERM (database closed and
+ *   written back, "Server stopped" logged), once, and the process exits 0.
+ * The child-process cases run the compiled server (built by the global setup).
+ */
+import { spawnSync } from 'child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import os from 'os';
+import path from 'path';
+import { pathToFileURL } from 'url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { isMainModule } from '../../src/core/path-resolver.js';
+
+const projectRoot = path.resolve(import.meta.dirname, '..', '..');
+const serverEntry = path.join(projectRoot, 'dist', 'mcp-server.js');
+const builtDatabase = path.join(projectRoot, 'data', 'design-patterns.db');
+
+describe('isMainModule (BR-18)', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'dp main module '));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('matches the script itself, including a path with spaces', () => {
+    const file = path.join(dir, 'entry.js');
+    writeFileSync(file, '');
+    expect(isMainModule(pathToFileURL(file).href, file)).toBe(true);
+  });
+
+  it('matches when the script was started through a symlink', () => {
+    const file = path.join(dir, 'entry.js');
+    writeFileSync(file, '');
+    const binDir = path.join(dir, 'bin');
+    mkdirSync(binDir);
+    const link = path.join(binDir, 'design-patterns-mcp');
+    symlinkSync(file, link);
+    expect(isMainModule(pathToFileURL(file).href, link)).toBe(true);
+  });
+
+  it('does not match another script, a missing argv[1] or a path that does not exist', () => {
+    const file = path.join(dir, 'entry.js');
+    const other = path.join(dir, 'other.js');
+    writeFileSync(file, '');
+    writeFileSync(other, '');
+    const url = pathToFileURL(file).href;
+    expect(isMainModule(url, other)).toBe(false);
+    expect(isMainModule(url, undefined)).toBe(false);
+    expect(isMainModule(url, path.join(dir, 'missing.js'))).toBe(false);
+  });
+});
+
+describe('compiled server entrypoint (BR-18)', () => {
+  let dir: string;
+  let databasePath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'dp-entry-'));
+    databasePath = path.join(dir, 'patterns.db');
+    copyFileSync(builtDatabase, databasePath);
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function runServer(script: string) {
+    return spawnSync(process.execPath, [script], {
+      cwd: dir,
+      input: '', // stdin is closed at once: the client went away
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: { ...process.env, DATABASE_PATH: databasePath, LOG_LEVEL: 'info' },
+    });
+  }
+
+  function expectCleanEofShutdown(result: ReturnType<typeof runServer>) {
+    expect(result.error).toBeUndefined();
+    expect(result.stderr).toContain('Server started and listening on stdio');
+    expect(result.stderr).toContain('Received stdin EOF, shutting down gracefully');
+    expect(result.stderr.match(/Server stopped/g)).toHaveLength(1);
+    expect(result.status).toBe(0);
+  }
+
+  it('shuts down gracefully on stdin EOF', () => {
+    expectCleanEofShutdown(runServer(serverEntry));
+  });
+
+  it('starts when launched through a symlinked bin', () => {
+    const link = path.join(dir, 'design-patterns-mcp');
+    symlinkSync(serverEntry, link);
+    expectCleanEofShutdown(runServer(link));
+  });
+});
