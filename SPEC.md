@@ -351,3 +351,9 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
   - `ba7e5b7` BR-20: multi-level cache failures logged; a failed L3 setup switches L3 off.
   - Gate RED proof (D7): `isMainModule` mutated back to the `file://` string compare ->
     `pnpm test` rc=1, `Tests 3 failed | 781 passed`; restored -> rc=0, 97 files, 784 passed.
+  - Review fixes (D11), each RED -> GREEN: `45f0496` BR-18 `createShutdownHandler` (once-guard
+    off -> "called 2 times"); `7e86dd7` BR-19 config builder parses `LOG_LEVEL` any case
+    (`DEBUG` gave `info`); `3db6ac6` BR-17 idle telemetry stops logging every minute (4 lines ->
+    1); `f04401a` §9/§10 entrypoint logs and setup output to stderr (`[INFO]` lines were on
+    stdout); `006cb17` the migration test's `:memory:<suffix>` names wrote 7 files per run -> 0.
+    Gate: 99 files, 793 passed.
