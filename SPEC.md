@@ -357,3 +357,7 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     1); `f04401a` §9/§10 entrypoint logs and setup output to stderr (`[INFO]` lines were on
     stdout); `006cb17` the migration test's `:memory:<suffix>` names wrote 7 files per run -> 0.
     Gate: 99 files, 793 passed.
+    Foreground reviewer re-review at `0ad4cd3`: every fix reproduced RED then GREEN, no
+    must-fix findings, `VERDICT: APPROVE`. The migration test's `:memory:` fix is proven by the
+    stray-file count per run (7 -> 0); the rule it relies on (BR-6, `:memory:` is never written)
+    has its own test.
