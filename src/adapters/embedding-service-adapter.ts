@@ -8,6 +8,7 @@ import { EmbeddingStrategyFactory } from '../factories/embedding-factory.js';
 import { CacheService } from '../services/cache.js';
 import { structuredLogger } from '../utils/logger.js';
 import { CircuitBreaker, CircuitBreakerConfig } from '../utils/circuit-breaker.js';
+import { toError } from '../utils/type-guards.js';
 
 export interface EmbeddingServiceConfig {
   cacheEnabled?: boolean;
@@ -21,7 +22,9 @@ export interface EmbeddingServiceConfig {
   circuitBreakerConfig?: Partial<CircuitBreakerConfig>;
 }
 
-type RequiredEmbeddingServiceConfig = Required<Omit<EmbeddingServiceConfig, 'circuitBreakerConfig'>> & {
+type RequiredEmbeddingServiceConfig = Required<
+  Omit<EmbeddingServiceConfig, 'circuitBreakerConfig'>
+> & {
   circuitBreakerConfig?: Partial<CircuitBreakerConfig>;
 };
 
@@ -142,7 +145,9 @@ export class EmbeddingServiceAdapter {
     }
 
     // Process uncached texts in batches with circuit breaker
-    const newEmbeddings = await this.processBatchesWithCircuitBreaker(uncachedTexts.map(item => item.text));
+    const newEmbeddings = await this.processBatchesWithCircuitBreaker(
+      uncachedTexts.map(item => item.text)
+    );
 
     // Cache new embeddings and map to correct positions
     uncachedTexts.forEach((item, i) => {
@@ -278,64 +283,59 @@ export class EmbeddingServiceAdapter {
     });
   }
 
-  private async processBatches(texts: string[]): Promise<number[][]> {
-    if (!this.strategy) {
-      throw new Error('Embedding strategy not initialized');
+  private processBatches(texts: string[]): Promise<number[][]> {
+    const strategy = this.strategy;
+    if (!strategy) {
+      return Promise.reject(new Error('Embedding strategy not initialized'));
     }
-
-    const results: number[][] = [];
-
-    for (let i = 0; i < texts.length; i += this.config.batchSize) {
-      const batch = texts.slice(i, i + this.config.batchSize);
-
-      try {
-        const batchEmbeddings = await this.strategy.batchGenerateEmbeddings(batch);
-        results.push(...batchEmbeddings.map(e => e.values));
-      } catch (error) {
-        // Fallback to individual processing if batch fails
-        structuredLogger.warn(
-          'embedding-adapter',
-          'Batch processing failed, falling back to individual processing',
-          { message: (error as Error).message, stack: (error as Error).stack }
-        );
-
-        for (const text of batch) {
-          const embedding = await this.generateWithRetry(text);
-          results.push(embedding.values);
-        }
-      }
-    }
-
-    return results;
+    return this.embedInBatches(
+      texts,
+      batch => strategy.batchGenerateEmbeddings(batch),
+      text => this.generateWithRetry(text)
+    );
   }
 
-  private async processBatchesWithCircuitBreaker(texts: string[]): Promise<number[][]> {
-    if (!this.circuitBreaker) {
+  private processBatchesWithCircuitBreaker(texts: string[]): Promise<number[][]> {
+    const circuitBreaker = this.circuitBreaker;
+    if (!circuitBreaker) {
       // Fallback to original batch processing if circuit breaker disabled
       return this.processBatches(texts);
     }
+    return this.embedInBatches(
+      texts,
+      batch =>
+        circuitBreaker.execute(async () => this.strategy?.batchGenerateEmbeddings(batch) ?? []),
+      text => this.generateWithCircuitBreaker(text)
+    );
+  }
 
+  /**
+   * Embed `texts` in `batchSize` batches, in order. A batch that fails is logged with its cause
+   * and its texts are embedded one by one with `embedOne`.
+   */
+  private async embedInBatches(
+    texts: string[],
+    embedBatch: (batch: string[]) => Promise<EmbeddingVector[]>,
+    embedOne: (text: string) => Promise<EmbeddingVector>
+  ): Promise<number[][]> {
     const results: number[][] = [];
 
     for (let i = 0; i < texts.length; i += this.config.batchSize) {
       const batch = texts.slice(i, i + this.config.batchSize);
 
       try {
-        // Use circuit breaker for batch processing
-        const batchEmbeddings = await this.circuitBreaker.execute(async () => {
-          return this.strategy?.batchGenerateEmbeddings(batch) ?? [];
-        });
+        const batchEmbeddings = await embedBatch(batch);
         results.push(...batchEmbeddings.map(e => e.values));
       } catch (error) {
-        // Fallback to individual processing if batch fails
+        const cause = toError(error);
         structuredLogger.warn(
           'embedding-adapter',
           'Batch processing failed, falling back to individual processing',
-          { message: (error as Error).message, stack: (error as Error).stack }
+          { message: cause.message, stack: cause.stack }
         );
 
         for (const text of batch) {
-          const embedding = await this.generateWithCircuitBreaker(text);
+          const embedding = await embedOne(text);
           results.push(embedding.values);
         }
       }
