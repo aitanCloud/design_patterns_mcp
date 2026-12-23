@@ -161,6 +161,18 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   is logged once as "L2 disabled". An L3 whose table setup fails is switched off, so later calls
   do not fail again on the missing table. Before, each of these was an empty `catch`. Pinned by
   `tests/unit/multi-level-cache-failures.test.ts`.
+- **BR-21** The search and count tools have one implementation each (`runFindPatternsTool`,
+  `runSearchPatternsTool`, `runCountPatternsTool` in `src/mcp/tool-handlers.ts`), called by the
+  stdio server and by the exported `createHttpToolHandlers`, so the two cannot drift. A bad
+  `count_patterns` input keeps the validator's error naming the field (BR-2); only a database
+  failure becomes `McpError(InternalError, "Pattern count failed: <cause>")`. Before, the HTTP
+  copy let a database failure escape as a raw `Error`, and the stdio copy wrapped the validator's
+  error as InternalError. Pinned by `tests/unit/tool-handlers-shared.test.ts` and
+  `tests/e2e/mcp-server-binary.test.ts`.
+- **BR-22** `DatabaseManager.execute`, `query` and `queryOne` share one prepared-statement path
+  (`runPrepared`): the pooled statement is bound, stepped and reset for reuse even when a step
+  fails, and a failure is logged as `<Execute|Query> failed: <sql>` with the cause and rethrown.
+  Pinned by `tests/unit/database-manager-statements.test.ts`.
 
 ## 5. Functional requirements
 
@@ -187,6 +199,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   cause, never coverage against 0 patterns (which read an empty store on a broken database as
   100%). Accept: `tests/unit/database-health-check-performance.test.ts`,
   `tests/unit/embedding-coverage-provider.test.ts`.
+  A check that throws becomes one UNHEALTHY result built by `failedCheckResult`
+  (`src/health/types.ts`) for the service's runner and the embedding checks:
+  `<label> failed: <cause>`, where a thrown non-Error keeps its string form (it used to read
+  "Unknown error"). Accept: `tests/unit/health-failed-result.test.ts`.
 - **FR-6** CLI: `design-patterns-migrate`, `-seed`, `-embeddings`; `integrity-check`.
 - **FR-7** The test gate (`pnpm test` / `vitest run`) is self-contained: a fresh checkout with
   installed dependencies builds `dist/` and the pattern database before the suites run, and each
