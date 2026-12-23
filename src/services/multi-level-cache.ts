@@ -29,7 +29,14 @@ import {
 } from '../types/cache-types.js';
 import { Pattern } from '../models/pattern.js';
 import { SearchResult } from '../repositories/interfaces.js';
-import { toError, isPatternData, isTypedArray, isNumber, isObject } from '../utils/type-guards.js';
+import { toError } from '../utils/type-guards.js';
+import {
+  isCachedEmbedding,
+  isCachedPattern,
+  isCachedSearchResults,
+  searchResultsKey,
+  snapshotCacheEntries,
+} from './cache.js';
 
 const DEFAULT_CONFIG: MultiLevelCacheConfig = {
   l1: {
@@ -113,6 +120,22 @@ export interface AsyncCacheServiceInterface {
   shutdown(): Promise<void>;
 }
 
+/** All counters at zero: the state after construction and after clear(). */
+function emptyMetrics(): CacheMetrics {
+  return {
+    hits: 0,
+    misses: 0,
+    evictions: 0,
+    size: 0,
+    hitRate: 0,
+    levelStats: {
+      L1: { hits: 0, misses: 0, size: 0, hitRate: 0 },
+      L2: { hits: 0, misses: 0, size: 0, hitRate: 0 },
+      L3: { hits: 0, misses: 0, size: 0, hitRate: 0 },
+    },
+  };
+}
+
 export class MultiLevelCache implements AsyncCacheServiceInterface {
   private l1Cache: Map<string, CacheEntry>;
   private config: MultiLevelCacheConfig;
@@ -137,18 +160,7 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
     this.redisConnected = false;
     this.compressionEnabled = this.config.global.compressionEnabled;
 
-    this.metrics = {
-      hits: 0,
-      misses: 0,
-      evictions: 0,
-      size: 0,
-      hitRate: 0,
-      levelStats: {
-        L1: { hits: 0, misses: 0, size: 0, hitRate: 0 },
-        L2: { hits: 0, misses: 0, size: 0, hitRate: 0 },
-        L3: { hits: 0, misses: 0, size: 0, hitRate: 0 },
-      },
-    };
+    this.metrics = emptyMetrics();
 
     if (db) {
       this.initializeL3(db);
@@ -681,18 +693,7 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
       }
     }
 
-    this.metrics = {
-      hits: 0,
-      misses: 0,
-      evictions: 0,
-      size: 0,
-      hitRate: 0,
-      levelStats: {
-        L1: { hits: 0, misses: 0, size: 0, hitRate: 0 },
-        L2: { hits: 0, misses: 0, size: 0, hitRate: 0 },
-        L3: { hits: 0, misses: 0, size: 0, hitRate: 0 },
-      },
-    };
+    this.metrics = emptyMetrics();
   }
 
   has(key: string): Promise<boolean> {
@@ -731,12 +732,7 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
     updateLevelStats('L2');
     updateLevelStats('L3');
 
-    const entries = Array.from(this.l1Cache.entries()).map(([key, entry]) => ({
-      key,
-      size: this.estimateSize(entry.data),
-      age: Date.now() - entry.timestamp,
-      accessCount: entry.accessCount,
-    }));
+    const entries = snapshotCacheEntries(this.l1Cache);
 
     return Promise.resolve({
       ...this.metrics,
@@ -839,38 +835,8 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
     this.metrics.levelStats.L1.size = this.l1Cache.size;
   }
 
-  private estimateSize(data: unknown): number {
-    try {
-      const jsonString = JSON.stringify(data);
-      return jsonString.length;
-    } catch {
-      return 0;
-    }
-  }
-
-  private hashObject(obj: unknown): string {
-    const str = typeof obj === 'string' ? obj : JSON.stringify(obj);
-    let hash = 2166136261;
-
-    for (let i = 0; i < str.length; i++) {
-      hash ^= str.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-
-    return (hash >>> 0).toString(36);
-  }
-
   async getPattern(patternId: string): Promise<Pattern | null> {
-    const result = await this.get<Pattern>(`pattern:${patternId}`, (v): v is Pattern => {
-      return (
-        isPatternData(v) &&
-        'problem' in v &&
-        typeof (v as Record<string, unknown>).problem === 'string' &&
-        'solution' in v &&
-        typeof (v as Record<string, unknown>).solution === 'string'
-      );
-    });
-    return result;
+    return this.get<Pattern>(`pattern:${patternId}`, isCachedPattern);
   }
 
   async setPattern(patternId: string, pattern: Pattern, ttl?: number): Promise<void> {
@@ -881,21 +847,7 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
     query: string,
     options?: Record<string, unknown>
   ): Promise<SearchResult[] | null> {
-    const optionsHash = this.hashObject(options ?? {});
-    const key = `search:${query}:${optionsHash}`;
-
-    const result = await this.get<SearchResult[]>(key, (v): v is SearchResult[] => {
-      return isTypedArray(v, (item): item is SearchResult => {
-        return (
-          isObject(item) &&
-          'pattern' in item &&
-          isPatternData(item.pattern) &&
-          'score' in item &&
-          isNumber(item.score)
-        );
-      });
-    });
-    return result;
+    return this.get<SearchResult[]>(searchResultsKey(query, options), isCachedSearchResults);
   }
 
   async setSearchResults(
@@ -904,17 +856,11 @@ export class MultiLevelCache implements AsyncCacheServiceInterface {
     results: SearchResult[],
     ttl?: number
   ): Promise<void> {
-    const optionsHash = this.hashObject(options || {});
-    const key = `search:${query}:${optionsHash}`;
-    await this.set(key, results, ttl);
+    await this.set(searchResultsKey(query, options), results, ttl);
   }
 
   async getEmbeddings(text: string): Promise<number[] | null> {
-    const result = await this.get<number[]>(
-      `embedding:${text}`,
-      (v): v is number[] => Array.isArray(v) && v.every(item => typeof item === 'number')
-    );
-    return result;
+    return this.get<number[]>(`embedding:${text}`, isCachedEmbedding);
   }
 
   async setEmbeddings(text: string, embeddings: number[], ttl?: number): Promise<void> {

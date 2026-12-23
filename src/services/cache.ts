@@ -30,6 +30,76 @@ interface CacheMetrics {
   hitRate: number;
 }
 
+/**
+ * Helpers shared by CacheService and MultiLevelCache (SPEC §9): one key hash, one size
+ * estimate, one entry snapshot and one guard per cached value kind.
+ */
+
+/** Rough size of a cached value: its JSON length, or 0 when it cannot be serialised. */
+export function estimateCacheSize(data: unknown): number {
+  try {
+    return JSON.stringify(data).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** FNV-1a hash of a string or of an object's JSON, base36; used for cache keys. */
+export function hashCacheKey(obj: unknown): string {
+  const str = typeof obj === 'string' ? obj : JSON.stringify(obj);
+  let hash = 2166136261; // FNV offset basis
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619); // FNV prime
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/** Cache key for a search: the query plus a hash of its options (none = `{}`). */
+export function searchResultsKey(query: string, options?: Record<string, unknown>): string {
+  return `search:${query}:${hashCacheKey(options ?? {})}`;
+}
+
+/** Per-entry view returned by both caches' getStats(). */
+export function snapshotCacheEntries(
+  entries: Map<string, { data: unknown; timestamp: number; accessCount: number }>
+): Array<{ key: string; size: number; age: number; accessCount: number }> {
+  const now = Date.now();
+  return Array.from(entries, ([key, entry]) => ({
+    key,
+    size: estimateCacheSize(entry.data),
+    age: now - entry.timestamp,
+    accessCount: entry.accessCount,
+  }));
+}
+
+export function isCachedPattern(v: unknown): v is Pattern {
+  return (
+    isPatternData(v) &&
+    'problem' in v &&
+    typeof (v as Record<string, unknown>).problem === 'string' &&
+    'solution' in v &&
+    typeof (v as Record<string, unknown>).solution === 'string'
+  );
+}
+
+export function isCachedSearchResults(v: unknown): v is SearchResult[] {
+  return isTypedArray(
+    v,
+    (item): item is SearchResult =>
+      isObject(item) &&
+      'pattern' in item &&
+      isPatternData(item.pattern) &&
+      'score' in item &&
+      isNumber(item.score)
+  );
+}
+
+/** An embedding is an array of numbers; NaN is not a valid cached value. */
+export function isCachedEmbedding(v: unknown): v is number[] {
+  return isTypedArray(v, isNumber);
+}
+
 export class CacheService {
   private cache = new Map<string, CacheEntry>();
   private config: CacheConfig;
@@ -91,9 +161,9 @@ export class CacheService {
     if (this.setInProgress.has(key)) {
       return; // Skip if already being set
     }
-    
+
     this.setInProgress.add(key);
-    
+
     try {
       const entry: CacheEntry<T> = {
         data,
@@ -171,12 +241,7 @@ export class CacheService {
   } {
     this.cleanExpired();
 
-    const entries = Array.from(this.cache.entries()).map(([key, entry]) => ({
-      key,
-      size: this.estimateSize(entry.data),
-      age: Date.now() - entry.timestamp,
-      accessCount: entry.accessCount,
-    }));
+    const entries = snapshotCacheEntries(this.cache);
 
     return {
       ...this.metrics,
@@ -243,43 +308,10 @@ export class CacheService {
   }
 
   /**
-   * Estimate size of cached data (rough approximation)
-   */
-  private estimateSize(data: unknown): number {
-    try {
-      const jsonString = JSON.stringify(data);
-      return jsonString.length;
-    } catch {
-      return 0;
-    }
-  }
-
-  /**
-   * Fast hash function for objects (FNV-1a algorithm)
-   * Much faster than JSON.stringify for cache key generation
-   */
-  private hashObject(obj: unknown): string {
-    const str = typeof obj === 'string' ? obj : JSON.stringify(obj);
-    let hash = 2166136261; // FNV offset basis
-    
-    for (let i = 0; i < str.length; i++) {
-      hash ^= str.charCodeAt(i);
-      hash = Math.imul(hash, 16777619); // FNV prime
-    }
-    
-    return (hash >>> 0).toString(36); // Convert to base36 for shorter keys
-  }
-
-  /**
    * Get or set pattern (convenience method for pattern caching)
    */
   getPattern(patternId: string): Pattern | null {
-    return this.get<Pattern>(`pattern:${patternId}`, (v): v is Pattern => {
-      // Use isPatternData as base check and ensure additional required fields exist
-      return isPatternData(v) &&
-             'problem' in v && typeof (v as Record<string, unknown>).problem === 'string' &&
-             'solution' in v && typeof (v as Record<string, unknown>).solution === 'string';
-    });
+    return this.get<Pattern>(`pattern:${patternId}`, isCachedPattern);
   }
 
   setPattern(patternId: string, pattern: Pattern, ttl?: number): void {
@@ -290,30 +322,23 @@ export class CacheService {
    * Get or set search results (convenience method for search caching)
    */
   getSearchResults(query: string, options?: Record<string, unknown>): SearchResult[] | null {
-    const optionsHash = this.hashObject(options ?? {});
-    const key = `search:${query}:${optionsHash}`;
-
-    return this.get<SearchResult[]>(key, (v): v is SearchResult[] => {
-      return isTypedArray(v, (item): item is SearchResult => {
-        return isObject(item) &&
-               'pattern' in item && isPatternData(item.pattern) &&
-               'score' in item && isNumber(item.score);
-      });
-    });
+    return this.get<SearchResult[]>(searchResultsKey(query, options), isCachedSearchResults);
   }
 
-  setSearchResults(query: string, options: Record<string, unknown>, results: SearchResult[], ttl?: number): void {
-    // Use fast hash for options instead of JSON.stringify for better performance
-    const optionsHash = this.hashObject(options || {});
-    const key = `search:${query}:${optionsHash}`;
-    this.set(key, results, ttl);
+  setSearchResults(
+    query: string,
+    options: Record<string, unknown>,
+    results: SearchResult[],
+    ttl?: number
+  ): void {
+    this.set(searchResultsKey(query, options), results, ttl);
   }
 
   /**
    * Get or set embeddings (convenience method for embedding caching)
    */
   getEmbeddings(text: string): number[] | null {
-    return this.get<number[]>(`embedding:${text}`, (v): v is number[] => isTypedArray(v, isNumber));
+    return this.get<number[]>(`embedding:${text}`, isCachedEmbedding);
   }
 
   setEmbeddings(text: string, embeddings: number[], ttl?: number): void {
