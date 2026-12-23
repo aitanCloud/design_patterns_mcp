@@ -426,3 +426,25 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     (default 10 s, exit 1 with the trigger logged) and a repeated trigger logged as a warning;
     before, a hung `stop()` kept the process alive and every later signal returned silently
     (RED: 8 failed, the never-settling stop hung 30 s).
+- 2026-12-23 (UPG-20261223192c), by commit (base `origin/master`; gate before: 99 files, 802
+  passed; after: 112 files, 843 passed, 1 skipped):
+  - `2f648f0` §9 Security: `bun update` within ranges (`@modelcontextprotocol/sdk` 1.32.3,
+    typescript-eslint 8.77.0); hono 4.13.23 -> 4.13.28 fixes GHSA-fchq-xxfc-3c5m (low). bun
+    audit: 1 low -> "No vulnerabilities found (checked 318 packages)".
+  - `aff9b32`, `8839c06` §9 dead code: knip unused exports 41 symbols in 14 files -> 7 in 5
+    (each left is a bin, a manual script, used by tests or by a getter), two unused barrels
+    removed; test mocks match the sync `searchSimilar` (gate "is not a function" stacks
+    34 -> 0). tsc and eslint: 0 errors and 0 warnings before and after.
+  - D4 duplicated logic, jscpd (`src`, TypeScript) 20 clones -> 0: `a1e4636` BR-21, `e6c2f15`
+    BR-22, `de8561e` FR-5, `601ae0b`, `692d2c8`, `108712e`, `30baea5` BR-14, `117e5b4` FR-3,
+    `9d39d3d`, `5412395`, `8580b83`, `90e3766` §9. Merges that changed no behaviour have tests
+    passing on old and new code; merges that fixed a defect have RED runs (count_patterns
+    validation error as InternalError; health "Unknown error"; similar-pattern tags dropped and
+    searchTime an epoch; constant embedding quantized with scale 0; search_error without its
+    cause; one malformed tags row aborting the graph build).
+  - D5 error handling, RED -> GREEN: `47e5567` BR-23 HTTP mode served only its first request
+    (the second got Bun's dev HTML error page with a stack); `0b85b01` BR-22 nested
+    transaction rollback and getStats failure logged; `be239af` §9 vector index probe and
+    adaptive-compression fallbacks logged. Network calls already had timeouts (model load,
+    HTTP embedding requests 10 s with transient-only retry, health checks, shutdown).
+  - Docs: `a5d01fd`, `fbc4410` and the commits above update BR-21..BR-23, FR-3, FR-5 and §9.
