@@ -68,6 +68,38 @@ interface UserPreferences {
   preferredTags?: string[];
 }
 
+/**
+ * One vector hit as a SearchResult at `index` (rank = index + 1); `searchTime` is the ms since
+ * `startTime`. The one mapper for search() and findSimilarPatterns().
+ */
+function toSearchResult(
+  result: VectorSearchResult,
+  index: number,
+  searchQuery: string,
+  startTime: number,
+  totalCandidates: number
+): SearchResult {
+  return {
+    patternId: result.patternId,
+    pattern: {
+      id: result.patternId,
+      name: result.pattern?.name ?? 'Unknown Pattern',
+      category: result.pattern?.category ?? 'Unknown',
+      description: result.pattern?.description ?? 'No description available',
+      complexity: 'Intermediate',
+      tags: result.pattern?.tags ?? [],
+    },
+    score: result.score,
+    rank: index + 1,
+    metadata: {
+      searchQuery,
+      searchTime: Date.now() - startTime,
+      totalCandidates,
+      similarityMethod: 'cosine',
+    },
+  };
+}
+
 export class SemanticSearchService {
   private db: DatabaseManager;
   private vectorOps: VectorOperationsService;
@@ -132,25 +164,9 @@ export class SemanticSearchService {
         : filteredResults;
 
       // Convert to SearchResult format
-      const searchResults: SearchResult[] = finalResults.map((result, index) => ({
-        patternId: result.patternId,
-        pattern: {
-          id: result.patternId,
-          name: result.pattern?.name ?? 'Unknown Pattern',
-          category: result.pattern?.category ?? 'Unknown',
-          description: result.pattern?.description ?? 'No description available',
-          complexity: 'Intermediate',
-          tags: result.pattern?.tags ?? [],
-        },
-        score: result.score,
-        rank: index + 1,
-        metadata: {
-          searchQuery: query.text,
-          searchTime: Date.now() - startTime,
-          totalCandidates: vectorResults.length,
-          similarityMethod: 'cosine',
-        },
-      }));
+      const searchResults: SearchResult[] = finalResults.map((result, index) =>
+        toSearchResult(result, index, query.text, startTime, vectorResults.length)
+      );
 
       // Log search analytics
       this.logSearchAnalytics(query, searchResults);
@@ -343,6 +359,7 @@ export class SemanticSearchService {
    * Find similar patterns by pattern ID
    */
   findSimilarPatterns(patternId: string, limit?: number): Promise<SearchResult[]> {
+    const startTime = Date.now();
     const embedding = this.vectorOps.getEmbedding(patternId);
 
     if (!embedding) {
@@ -358,25 +375,9 @@ export class SemanticSearchService {
     return Promise.resolve(
       vectorResults
         .filter(r => r.patternId !== patternId)
-        .map((result, index) => ({
-          patternId: result.patternId,
-          pattern: {
-            id: result.patternId,
-            name: result.pattern?.name ?? 'Unknown Pattern',
-            category: result.pattern?.category ?? 'Unknown',
-            description: result.pattern?.description ?? 'No description available',
-            complexity: 'Intermediate',
-            tags: [],
-          },
-          score: result.score,
-          rank: index + 1,
-          metadata: {
-            searchQuery: `similar to ${patternId}`,
-            searchTime: Date.now(),
-            totalCandidates: vectorResults.length,
-            similarityMethod: 'cosine',
-          },
-        }))
+        .map((result, index) =>
+          toSearchResult(result, index, `similar to ${patternId}`, startTime, vectorResults.length)
+        )
     );
   }
 

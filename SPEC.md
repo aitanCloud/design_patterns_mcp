@@ -199,7 +199,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **FR-3** `get_pattern_details(patternId)` returns the pattern, code examples and relationships.
   Malformed examples JSON, a non-object examples value, or an entry without string `code` is
   logged as a warning with the pattern id and skipped entry by entry; it never fails the tool.
-  Accept: `tests/unit/pattern-details-formatter.test.ts`.
+  Accept: `tests/unit/pattern-details-formatter.test.ts`. Similar-pattern suggestions
+  (`SemanticSearchService.findSimilarPatterns`) map results through the same `toSearchResult`
+  as semantic search: tags are kept and `searchTime` is a duration in ms, never a timestamp.
+  Accept: `tests/unit/semantic-similar-patterns.test.ts`.
 - **FR-4** `count_patterns(includeDetails?)` returns totals, optionally per category.
 - **FR-5** `get_health_status` and HTTP `GET /health` return the health report (database,
   embeddings, vector ops, LLM bridge) with an HTTP status mapped from the overall state. Each
