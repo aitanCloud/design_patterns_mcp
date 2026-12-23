@@ -23,13 +23,6 @@ export function isMainModule(
   }
 }
 
-export interface ProjectPaths {
-  projectRoot: string;
-  runtimeDataPath: string;
-  sourcePatternsPath: string;
-  databasePath: string;
-}
-
 function pathFromSegments(segments: string[]): string {
   const resolved = segments.join(path.sep);
   return resolved === '' ? path.sep : resolved;
@@ -52,7 +45,7 @@ export function resolveProjectRoot(moduleUrl: string = import.meta.url): string 
   return process.cwd();
 }
 
-export function resolveRuntimeDataPath(moduleUrl: string = import.meta.url): string {
+function resolveRuntimeDataPath(moduleUrl: string = import.meta.url): string {
   return path.join(resolveProjectRoot(moduleUrl), 'data');
 }
 
@@ -78,19 +71,4 @@ export function resolveDatabasePathFromEnv(
 ): string {
   const fromEnv = env.DATABASE_PATH?.trim();
   return resolveDatabasePath(fromEnv === '' ? undefined : fromEnv, moduleUrl);
-}
-
-export function resolveProjectPaths(
-  moduleUrl: string = import.meta.url,
-  databasePath?: string
-): ProjectPaths {
-  const projectRoot = resolveProjectRoot(moduleUrl);
-  const runtimeDataPath = path.join(projectRoot, 'data');
-
-  return {
-    projectRoot,
-    runtimeDataPath,
-    sourcePatternsPath: path.join(runtimeDataPath, 'patterns'),
-    databasePath: databasePath ?? path.join(runtimeDataPath, 'design-patterns.db'),
-  };
 }

@@ -43,10 +43,14 @@ export function formatFindPatternsResult(recommendations: PatternRecommendation[
           lines.push(`   Fuzzy reasoning: ${reasoning.join(' | ')}`);
         }
         if (typeof rec.justification.fuzzyConfidence === 'number') {
-          lines.push(`   Fuzzy confidence: ${(rec.justification.fuzzyConfidence * 100).toFixed(1)}%`);
+          lines.push(
+            `   Fuzzy confidence: ${(rec.justification.fuzzyConfidence * 100).toFixed(1)}%`
+          );
         }
         if (typeof rec.justification.originalConfidence === 'number') {
-          lines.push(`   Pre-fuzzy confidence: ${(rec.justification.originalConfidence * 100).toFixed(1)}%`);
+          lines.push(
+            `   Pre-fuzzy confidence: ${(rec.justification.originalConfidence * 100).toFixed(1)}%`
+          );
         }
 
         return lines.join('\n');
@@ -55,7 +59,7 @@ export function formatFindPatternsResult(recommendations: PatternRecommendation[
   );
 }
 
-export function formatSearchResults(
+function formatSearchResults(
   query: string,
   searchTypeUsed: string,
   degraded: boolean,

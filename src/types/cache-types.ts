@@ -53,12 +53,15 @@ export interface CacheMetrics {
   evictions: number;
   size: number;
   hitRate: number;
-  levelStats: Record<CacheLevel, {
-    hits: number;
-    misses: number;
-    size: number;
-    hitRate: number;
-  }>;
+  levelStats: Record<
+    CacheLevel,
+    {
+      hits: number;
+      misses: number;
+      size: number;
+      hitRate: number;
+    }
+  >;
 }
 
 export interface CompressedData {
@@ -84,13 +87,6 @@ export interface TelemetryCacheEvent {
 }
 
 export type CacheKeyType = 'pattern' | 'search' | 'embedding' | 'generic';
-
-export function inferKeyType(key: string): CacheKeyType {
-  if (key.startsWith('pattern:')) return 'pattern';
-  if (key.startsWith('search:')) return 'search';
-  if (key.startsWith('embedding:')) return 'embedding';
-  return 'generic';
-}
 
 export interface PatternCacheEntry {
   patternId: string;

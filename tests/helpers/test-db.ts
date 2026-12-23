@@ -1,5 +1,5 @@
 import { join } from 'path';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, rmSync } from 'fs';
 import { randomUUID } from 'crypto';
 
 const TEMP_DB_DIR = join(__dirname, '..', '..', 'temp', 'test-databases');
@@ -71,16 +71,16 @@ export function cleanupTempDatabase(path: string): void {
   }
 }
 
-export function getTestDatabasePath(): string {
+function getTestDatabasePath(): string {
   if (process.env.TEST_DB_PATH && existsSync(process.env.TEST_DB_PATH)) {
     return process.env.TEST_DB_PATH;
   }
-  
+
   const mainDbPath = join(__dirname, '..', '..', 'data', 'design-patterns.db');
   if (existsSync(mainDbPath)) {
     return mainDbPath;
   }
-  
+
   throw new Error('Test database not found. Run setup first or ensure main database exists.');
 }
 
@@ -89,16 +89,7 @@ export function getTestDatabaseConfig(readonly: boolean = true, customPath?: str
     filename: customPath ?? getTestDatabasePath(),
     options: {
       readonly,
-      fileMustExist: !readonly
-    }
-  };
-}
-
-export function createInMemoryDatabase(): { path: string; close: () => void } {
-  const path = createTempDatabasePath('inmemory');
-  writeFileSync(path, '');
-  return {
-    path,
-    close: () => cleanupTempDatabase(path)
+      fileMustExist: !readonly,
+    },
   };
 }

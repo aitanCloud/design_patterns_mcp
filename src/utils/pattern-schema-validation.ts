@@ -65,7 +65,7 @@ export interface PatternSchema {
   relationshipOptional: string[];
 }
 
-export const PATTERN_SCHEMA: PatternSchema = {
+const PATTERN_SCHEMA: PatternSchema = {
   required: ['id', 'name', 'category', 'description'],
   optional: [
     'when_to_use',
@@ -190,7 +190,7 @@ export function validatePattern(data: unknown): ValidationResult {
   return { valid: errors.length === 0, errors, warnings };
 }
 
-export function validateRelationship(data: unknown, fieldPrefix: string): ValidationResult {
+function validateRelationship(data: unknown, fieldPrefix: string): ValidationResult {
   const errors: ValidationError[] = [];
   const warnings: ValidationWarning[] = [];
 

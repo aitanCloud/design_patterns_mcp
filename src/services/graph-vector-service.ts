@@ -626,14 +626,3 @@ export class GraphVectorService {
     });
   }
 }
-
-/**
- * Factory function
- */
-export function createGraphVectorService(
-  vectorOps: VectorOperationsService,
-  db: DatabaseManager,
-  config?: Partial<GraphConstructionConfig>
-): GraphVectorService {
-  return new GraphVectorService(vectorOps, db, config);
-}

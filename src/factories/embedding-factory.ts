@@ -168,15 +168,3 @@ export class EmbeddingStrategyFactory {
     }
   }
 }
-
-// Note: createEmbeddingStrategy function removed as it was unused
-
-/**
- * Convenience function to check available strategies
- */
-export async function getAvailableEmbeddingStrategies(
-  config?: EmbeddingFactoryConfig
-): Promise<Array<{ name: string; available: boolean; model: string }>> {
-  const factory = EmbeddingStrategyFactory.getInstance(config);
-  return factory.getAvailableStrategies();
-}

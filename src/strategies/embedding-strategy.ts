@@ -23,7 +23,7 @@ export interface EmbeddingStrategy {
 }
 
 /** 32-bit string hash used by the simple-hash embedding (absolute value). */
-export function simpleHash(text: string): number {
+function simpleHash(text: string): number {
   let hash = 0;
   for (let i = 0; i < text.length; i++) {
     const char = text.charCodeAt(i);
@@ -81,7 +81,6 @@ export class SimpleHashEmbeddingStrategy implements EmbeddingStrategy {
   async isAvailable(): Promise<boolean> {
     return Promise.resolve(true); // Always available as fallback
   }
-
 }
 
 type FeatureExtractor = {
@@ -249,12 +248,16 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
       modelLoad.extractor = await Promise.race([this.startOrJoinDownload(), timeout]);
     } catch (error) {
       const exhausted = attempt >= TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS;
-      logger.warn('embedding-strategy', 'Transformers.js model load failed; using fallback strategy', {
-        error: error instanceof Error ? error.message : String(error),
-        attempt,
-        maxAttempts: TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS,
-        willRetry: !exhausted,
-      });
+      logger.warn(
+        'embedding-strategy',
+        'Transformers.js model load failed; using fallback strategy',
+        {
+          error: error instanceof Error ? error.message : String(error),
+          attempt,
+          maxAttempts: TransformersEmbeddingStrategy.MAX_INIT_ATTEMPTS,
+          willRetry: !exhausted,
+        }
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -442,7 +445,10 @@ export class OllamaEmbeddingStrategy implements EmbeddingStrategy {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
-      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      if (
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError')
+      ) {
         const timeout = new Error(`request to ${pathname} timed out after ${timeoutMs} ms`, {
           cause: error,
         });
