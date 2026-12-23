@@ -434,8 +434,10 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
   - `2f648f0` §9 Security: `bun update` within ranges (`@modelcontextprotocol/sdk` 1.32.3,
     typescript-eslint 8.77.0); hono 4.13.23 -> 4.13.28 fixes GHSA-fchq-xxfc-3c5m (low). bun
     audit: 1 low -> "No vulnerabilities found (checked 318 packages)".
-  - `aff9b32`, `8839c06` §9 dead code: knip unused exports 41 symbols in 14 files -> 7 in 5
-    (each left is a bin, a manual script, used by tests or by a getter), two unused barrels
+  - `aff9b32`, `8839c06` §9 dead code: `knip --include exports` 41 symbols in 14 files -> 4 in 3
+    at the branch head (`createEmbeddingCompressor`, used by tests; `PatternStorageService`, the
+    class behind `getPatternStorageService`; `validatePatternFile` and `formatValidationResult`,
+    used by the `integrity-check` bin, which knip does not see as an entry), two unused barrels
     removed; test mocks match the sync `searchSimilar` (gate "is not a function" stacks
     34 -> 0). tsc and eslint: 0 errors and 0 warnings before and after.
   - D4 duplicated logic, jscpd (`src`, TypeScript) 20 clones -> 0: `a1e4636` BR-21, `e6c2f15`

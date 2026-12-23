@@ -37,10 +37,6 @@ interface CompressionStats {
 }
 
 /**
- * Embedding Compressor Service
- * Provides PCA compression and 8-bit quantization for embeddings
- */
-/**
  * Linear dequantization `(q - zeroPoint) * scale`, the inverse of the affine quantization both
  * compressors use (8-bit here; 4/8/16-bit in AdvancedEmbeddingCompressor).
  */
@@ -81,6 +77,10 @@ export function affineQuantize<T extends Int8Array | Int16Array>(
   return { quantized: out, scale, zeroPoint };
 }
 
+/**
+ * Embedding Compressor Service
+ * Provides PCA compression and 8-bit quantization for embeddings
+ */
 export class EmbeddingCompressor {
   private targetVariance: number; // Variance to retain (0.0-1.0)
   private maxDimensions: number;

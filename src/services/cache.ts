@@ -36,7 +36,7 @@ interface CacheMetrics {
  */
 
 /** Rough size of a cached value: its JSON length, or 0 when it cannot be serialised. */
-export function estimateCacheSize(data: unknown): number {
+function estimateCacheSize(data: unknown): number {
   try {
     return JSON.stringify(data).length;
   } catch {
@@ -45,7 +45,7 @@ export function estimateCacheSize(data: unknown): number {
 }
 
 /** FNV-1a hash of a string or of an object's JSON, base36; used for cache keys. */
-export function hashCacheKey(obj: unknown): string {
+function hashCacheKey(obj: unknown): string {
   const str = typeof obj === 'string' ? obj : JSON.stringify(obj);
   let hash = 2166136261; // FNV offset basis
   for (let i = 0; i < str.length; i++) {

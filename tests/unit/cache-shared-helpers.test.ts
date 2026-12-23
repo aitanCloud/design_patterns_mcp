@@ -80,6 +80,16 @@ describe('MultiLevelCache', () => {
     expect(await cache.getEmbeddings('text')).toEqual([0.1, 0.2]);
   });
 
+  it('an embedding containing NaN is a miss in both caches (isCachedEmbedding)', async () => {
+    const multi = new MultiLevelCache();
+    const single = new CacheService();
+    await multi.setEmbeddings('nan', [0.1, Number.NaN]);
+    single.setEmbeddings('nan', [0.1, Number.NaN]);
+
+    expect(await multi.getEmbeddings('nan')).toBeNull();
+    expect(single.getEmbeddings('nan')).toBeNull();
+  });
+
   it('getStats lists entries, and clear() resets every metric', async () => {
     const cache = new MultiLevelCache();
     await cache.set('a', { x: 1 });
