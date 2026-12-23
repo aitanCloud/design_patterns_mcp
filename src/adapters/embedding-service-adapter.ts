@@ -301,17 +301,21 @@ export class EmbeddingServiceAdapter {
       // Fallback to original batch processing if circuit breaker disabled
       return this.processBatches(texts);
     }
+    const strategy = this.strategy;
+    if (!strategy) {
+      return Promise.reject(new Error('Embedding strategy not initialized'));
+    }
     return this.embedInBatches(
       texts,
-      batch =>
-        circuitBreaker.execute(async () => this.strategy?.batchGenerateEmbeddings(batch) ?? []),
+      batch => circuitBreaker.execute(() => strategy.batchGenerateEmbeddings(batch)),
       text => this.generateWithCircuitBreaker(text)
     );
   }
 
   /**
    * Embed `texts` in `batchSize` batches, in order. A batch that fails is logged with its cause
-   * and its texts are embedded one by one with `embedOne`.
+   * and its texts are embedded one by one with `embedOne`; so is a batch that answers a different
+   * number of vectors than it was given texts, which would otherwise misalign every later text.
    */
   private async embedInBatches(
     texts: string[],
@@ -325,6 +329,11 @@ export class EmbeddingServiceAdapter {
 
       try {
         const batchEmbeddings = await embedBatch(batch);
+        if (batchEmbeddings.length !== batch.length) {
+          throw new Error(
+            `Batch returned ${batchEmbeddings.length} embeddings for ${batch.length} texts`
+          );
+        }
         results.push(...batchEmbeddings.map(e => e.values));
       } catch (error) {
         const cause = toError(error);

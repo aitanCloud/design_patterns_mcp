@@ -51,4 +51,47 @@ describe.each([true, false])('EmbeddingServiceAdapter batches (circuit breaker %
       expect.objectContaining({ message: 'batch endpoint down' })
     );
   });
+
+  it('rejects when no strategy is initialized instead of returning no embeddings', async () => {
+    const adapter = new EmbeddingServiceAdapter({
+      cacheEnabled: false,
+      batchSize: 2,
+      retryAttempts: 1,
+      retryDelay: 0,
+      circuitBreakerEnabled: breaker,
+    });
+    vi.spyOn(adapter, 'initialize').mockResolvedValue(undefined);
+
+    await expect(adapter.generateEmbeddings(['a', 'bb'])).rejects.toThrow(
+      'Embedding strategy not initialized'
+    );
+  });
+
+  it('a batch answering the wrong number of vectors is logged and embedded per text', async () => {
+    const warnSpy = vi.spyOn(structuredLogger, 'warn');
+    const adapter = new EmbeddingServiceAdapter({
+      cacheEnabled: false,
+      batchSize: 3,
+      retryAttempts: 1,
+      retryDelay: 0,
+      circuitBreakerEnabled: breaker,
+    });
+    const strategy = fakeStrategy();
+    // The batch endpoint drops the last text of every batch.
+    strategy.batchGenerateEmbeddings.mockImplementation((texts: string[]) =>
+      Promise.resolve(
+        texts.slice(0, -1).map(t => ({ values: [t.length], dimensions: 1, model: 'fake' }))
+      )
+    );
+    (adapter as unknown as { strategy: unknown }).strategy = strategy;
+
+    const result = await adapter.generateEmbeddings(['a', 'bb', 'ccc', 'dddd']);
+
+    expect(result).toEqual([[1], [2], [3], [4]]);
+    expect(warnSpy).toHaveBeenCalledWith(
+      'embedding-adapter',
+      'Batch processing failed, falling back to individual processing',
+      expect.objectContaining({ message: 'Batch returned 2 embeddings for 3 texts' })
+    );
+  });
 });

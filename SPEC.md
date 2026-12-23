@@ -275,6 +275,12 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   (every value equal) keeps a finite scale (|value|, or 1 for zero) and zero point 0 and
   round-trips exactly; it once gave scale 0 and a non-finite zero point
   (`tests/unit/affine-quantize.test.ts`).
+- Batch embedding (`EmbeddingServiceAdapter.generateEmbeddings`), with or without the circuit
+  breaker, goes through one `embedInBatches`: a batch that fails, or answers a different number
+  of vectors than it was given texts, is logged with the cause and embedded text by text, so
+  every embedding stays aligned with its text. With no strategy initialized both paths reject
+  "Embedding strategy not initialized"; the breaker path used to return no embeddings, and the
+  caller cached `undefined` (`tests/unit/embedding-adapter-batches.test.ts`).
 - Caches: `CacheService` and `MultiLevelCache` share one key hash (`hashCacheKey`, FNV-1a), one
   search key (`searchResultsKey`), one size estimate, one `getStats` entry snapshot and one guard
   per cached value kind, all in `src/services/cache.ts`; a cached embedding containing NaN is a
