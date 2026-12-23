@@ -10,6 +10,7 @@ import {
   AdvancedCompressionConfig,
   createAdvancedEmbeddingCompressor,
 } from '../../src/services/advanced-embedding-compressor.js';
+import { dequantizeLinear } from '../../src/services/embedding-compressor.js';
 
 describe('AdvancedEmbeddingCompressor', () => {
   let compressor: AdvancedEmbeddingCompressor;
@@ -63,6 +64,21 @@ describe('AdvancedEmbeddingCompressor', () => {
       expect(result.stats.compressionRatio).toBeGreaterThan(1);
       expect(result.metadata.quantizationScale).toBeDefined();
       expect(result.metadata.quantizationZeroPoint).toBeDefined();
+    });
+
+    it('8-bit codes dequantize through the shared dequantizeLinear to within one step', async () => {
+      const result = await compressor.compress(
+        testEmbedding,
+        CompressionTechnique.QUANTIZATION_8BIT
+      );
+      const scale = result.metadata.quantizationScale ?? NaN;
+      const zeroPoint = result.metadata.quantizationZeroPoint ?? NaN;
+      const restored = dequantizeLinear(result.compressed, scale, zeroPoint);
+
+      expect(restored).toHaveLength(testEmbedding.length);
+      restored.forEach((value, i) => {
+        expect(Math.abs(value - testEmbedding[i])).toBeLessThanOrEqual(scale);
+      });
     });
 
     it('should compress with 4-bit quantization', async () => {

@@ -15,7 +15,7 @@ interface DetectedPattern {
   indicators: string[];
 }
 
-interface CodeAnalysisResult {
+export interface CodeAnalysisResult {
   identifiedPatterns: DetectedPattern[];
   suggestedPatterns: {
     pattern: string;

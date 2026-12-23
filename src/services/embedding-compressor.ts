@@ -40,6 +40,18 @@ interface CompressionStats {
  * Embedding Compressor Service
  * Provides PCA compression and 8-bit quantization for embeddings
  */
+/**
+ * Linear dequantization `(q - zeroPoint) * scale`, the inverse of the affine quantization both
+ * compressors use (8-bit here; 4/8/16-bit in AdvancedEmbeddingCompressor).
+ */
+export function dequantizeLinear(
+  quantized: ArrayLike<number>,
+  scale: number,
+  zeroPoint: number
+): number[] {
+  return Array.from(quantized, q => (q - zeroPoint) * scale);
+}
+
 export class EmbeddingCompressor {
   private targetVariance: number; // Variance to retain (0.0-1.0)
   private maxDimensions: number;
@@ -142,11 +154,7 @@ export class EmbeddingCompressor {
    * Dequantize from 8-bit to floating point
    */
   dequantize8Bit(quantized: Int8Array | Uint8Array, scale: number, zeroPoint: number): number[] {
-    const result: number[] = [];
-    for (let i = 0; i < quantized.length; i++) {
-      result.push((quantized[i] - zeroPoint) * scale);
-    }
-    return result;
+    return dequantizeLinear(quantized, scale, zeroPoint);
   }
 
   /**

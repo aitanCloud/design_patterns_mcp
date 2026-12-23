@@ -5,7 +5,7 @@
 import { DatabaseManager } from './database-manager.js';
 import { VectorOperationsService } from './vector-operations.js';
 import { PatternRecommendation } from '../models/recommendation.js';
-import { PatternAnalyzer } from './pattern-analyzer.js';
+import { PatternAnalyzer, type CodeAnalysisResult } from './pattern-analyzer.js';
 import { CacheService } from './cache.js';
 import { structuredLogger } from '../utils/logger.js';
 import { parseTags } from '../utils/parse-tags.js';
@@ -35,32 +35,6 @@ interface KeywordPatternRow {
   description: string;
   complexity: string;
   tags: string;
-}
-
-// Define CodeAnalysisResult interface locally since it's not exported in compiled JS
-interface CodeAnalysisResult {
-  identifiedPatterns: {
-    pattern: string;
-    category: string;
-    confidence: number;
-    location?: {
-      line?: number;
-      column?: number;
-      snippet?: string;
-    };
-    indicators: string[];
-  }[];
-  suggestedPatterns: {
-    pattern: string;
-    reason: string;
-    confidence: number;
-  }[];
-  improvements: string[];
-  antiPatterns?: {
-    pattern: string;
-    reason: string;
-    severity: 'low' | 'medium' | 'high';
-  }[];
 }
 
 interface PatternMatcherConfig {

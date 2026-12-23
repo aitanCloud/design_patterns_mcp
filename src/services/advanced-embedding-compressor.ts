@@ -5,6 +5,7 @@
  */
 
 import { logger } from './logger.js';
+import { dequantizeLinear } from './embedding-compressor.js';
 
 /**
  * Compression techniques from the paper
@@ -60,7 +61,6 @@ export interface AdvancedCompressionResult {
  * Knowledge Distillation Trainer for compression
  */
 class KnowledgeDistillationTrainer {
-
   /**
    * Train student to mimic teacher embeddings
    */
@@ -680,7 +680,7 @@ export class AdvancedEmbeddingCompressor {
     }
 
     // Calculate reconstruction error
-    const reconstructed = this.dequantize(quantized, scale, zeroPoint, bits);
+    const reconstructed = dequantizeLinear(quantized, scale, zeroPoint);
     const reconstructionError = this.calculateReconstructionError(embedding, reconstructed);
 
     return {
@@ -758,19 +758,6 @@ export class AdvancedEmbeddingCompressor {
       return data.length * 2; // int16
     }
     return 0;
-  }
-
-  private dequantize(
-    quantized: Int8Array | Uint8Array | Int16Array,
-    scale: number,
-    zeroPoint: number,
-    _bits: number
-  ): number[] {
-    const result: number[] = [];
-    for (let i = 0; i < quantized.length; i++) {
-      result.push((quantized[i] - zeroPoint) * scale);
-    }
-    return result;
   }
 
   private estimateAccuracyDrop(
