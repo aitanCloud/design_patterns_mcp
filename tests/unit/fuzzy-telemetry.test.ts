@@ -27,7 +27,7 @@ function buildMediator() {
     queryOne: vi.fn().mockReturnValue(patternRow),
   };
   const vectorOps = {
-    searchSimilar: vi.fn().mockResolvedValue([]),
+    searchSimilar: vi.fn().mockReturnValue([]),
   };
   const mediator = new SearchMediator(db as never, vectorOps as never, undefined, {
     useFuzzyRefinement: true,
@@ -73,7 +73,7 @@ describe('Fuzzy telemetry invariant', () => {
     const mediator = buildMediator();
     await mediator.search({ id: 'req-1', query: 'strategy', maxResults: 1 });
 
-    const targets = infoSpy.mock.calls.filter((call) => {
+    const targets = infoSpy.mock.calls.filter(call => {
       const arg2 = call[2] as Record<string, unknown>;
       return arg2 !== null && typeof arg2 === 'object' && 'ruleFiringsCount' in arg2;
     });

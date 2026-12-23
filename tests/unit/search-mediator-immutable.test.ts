@@ -4,21 +4,22 @@ import type { PatternRequest } from '../../src/types/search-types.js';
 
 describe('SearchMediator (immutable config)', () => {
   function createMediator(): SearchMediator {
+    const builderRow = {
+      id: 'builder',
+      name: 'Builder',
+      category: 'Creational',
+      description: 'Builds complex objects step by step',
+      complexity: 'Intermediate',
+      tags: '["creational"]',
+    };
+    // VectorOperationsService.searchSimilar and DatabaseManager.queryOne are synchronous.
     const db = {
-      query: vi.fn().mockReturnValue([
-        {
-          id: 'builder',
-          name: 'Builder',
-          category: 'Creational',
-          description: 'Builds complex objects step by step',
-          complexity: 'Intermediate',
-          tags: '["creational"]',
-        },
-      ]),
+      query: vi.fn().mockReturnValue([builderRow]),
+      queryOne: vi.fn().mockReturnValue(builderRow),
     };
 
     const vectorOps = {
-      searchSimilar: vi.fn().mockResolvedValue([]),
+      searchSimilar: vi.fn().mockReturnValue([]),
     };
 
     return new SearchMediator(db as never, vectorOps as never, undefined, {
@@ -29,7 +30,11 @@ describe('SearchMediator (immutable config)', () => {
 
   it('does not mutate constructor config across concurrent searchByType calls', async () => {
     const mediator = createMediator();
-    type ConfigSnapshot = { useHybridSearch: boolean; useSemanticSearch: boolean; useKeywordSearch: boolean };
+    type ConfigSnapshot = {
+      useHybridSearch: boolean;
+      useSemanticSearch: boolean;
+      useKeywordSearch: boolean;
+    };
     const readConfig = (): ConfigSnapshot => {
       const field = (mediator as unknown as { config: ConfigSnapshot }).config;
       return JSON.parse(JSON.stringify(field)) as ConfigSnapshot;
@@ -55,18 +60,14 @@ describe('SearchMediator (immutable config)', () => {
     const mediator = createMediator();
     const request: PatternRequest = { id: 'override-1', query: 'builder', maxResults: 1 };
 
-    // The override parameter must be accepted (compile-time + runtime).
-    // We don't assert success because the lightweight mock does not implement
-    // queryOne; the goal is to verify the API surface.
     const result = await mediator.searchSafe(request, {
       useSemanticSearch: false,
       useKeywordSearch: true,
       useHybridSearch: false,
     });
 
-    // The return value is a Result object (success or failure) - never throws.
-    expect(result).toBeDefined();
-    expect(typeof result).toBe('object');
+    // The mock implements every DB call the pipeline makes, so the override path succeeds.
+    expect(result.success).toBe(true);
   });
 
   it('search() forwards override to searchSafe (typecheck at minimum)', async () => {
@@ -96,21 +97,22 @@ describe('SearchMediator (immutable config)', () => {
 
 describe('SearchMediator.searchByType (existing behavior)', () => {
   function createMediator(): SearchMediator {
+    const builderRow = {
+      id: 'builder',
+      name: 'Builder',
+      category: 'Creational',
+      description: 'Builds complex objects step by step',
+      complexity: 'Intermediate',
+      tags: '["creational"]',
+    };
+    // VectorOperationsService.searchSimilar and DatabaseManager.queryOne are synchronous.
     const db = {
-      query: vi.fn().mockReturnValue([
-        {
-          id: 'builder',
-          name: 'Builder',
-          category: 'Creational',
-          description: 'Builds complex objects step by step',
-          complexity: 'Intermediate',
-          tags: '["creational"]',
-        },
-      ]),
+      query: vi.fn().mockReturnValue([builderRow]),
+      queryOne: vi.fn().mockReturnValue(builderRow),
     };
 
     const vectorOps = {
-      searchSimilar: vi.fn().mockResolvedValue([]),
+      searchSimilar: vi.fn().mockReturnValue([]),
     };
 
     return new SearchMediator(db as never, vectorOps as never, undefined, {
@@ -122,13 +124,19 @@ describe('SearchMediator.searchByType (existing behavior)', () => {
   it('routes keyword strategy without invoking semantic handler path', async () => {
     const mediator = createMediator();
     const keywordSpy = vi.spyOn(
-      (mediator as unknown as { keywordHandler: { search: (r: PatternRequest) => Promise<unknown[]> } })
-        .keywordHandler,
+      (
+        mediator as unknown as {
+          keywordHandler: { search: (r: PatternRequest) => Promise<unknown[]> };
+        }
+      ).keywordHandler,
       'search'
     );
     const semanticSpy = vi.spyOn(
-      (mediator as unknown as { semanticHandler: { search: (r: PatternRequest) => Promise<unknown[]> } })
-        .semanticHandler,
+      (
+        mediator as unknown as {
+          semanticHandler: { search: (r: PatternRequest) => Promise<unknown[]> };
+        }
+      ).semanticHandler,
       'search'
     );
 
