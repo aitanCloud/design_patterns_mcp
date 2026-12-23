@@ -436,10 +436,12 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     before, a hung `stop()` kept the process alive and every later signal returned silently
     (RED: 8 failed, the never-settling stop hung 30 s).
 - 2026-12-23 (UPG-20261223192c), by commit (base `origin/master`; gate before: 99 files, 802
-  passed; after: 112 files, 846 passed, 1 skipped):
-  - `2f648f0` §9 Security: `bun update` within ranges (`@modelcontextprotocol/sdk` 1.32.3,
-    typescript-eslint 8.77.0); hono 4.13.23 -> 4.13.28 fixes GHSA-fchq-xxfc-3c5m (low). bun
-    audit: 1 low -> "No vulnerabilities found (checked 318 packages)".
+  passed; after: 113 files, 851 passed):
+  - `2f648f0`, narrowed by `1a00bd9`, §9 Security: only security-driven updates. Against
+    master the manifest changes `@modelcontextprotocol/sdk` ^1.32.2 -> ^1.32.3 and the lock
+    hono 4.13.23 -> 4.13.26 (`bun audit fix`), which fixes GHSA-fchq-xxfc-3c5m (low); the
+    devDependency ranges are master's. bun audit: 1 low -> "No vulnerabilities found (checked
+    318 packages)".
   - `aff9b32`, `8839c06` §9 dead code: `knip --include exports` 41 symbols in 14 files -> 4 in 3
     at the branch head (`createEmbeddingCompressor`, used by tests; `PatternStorageService`, the
     class behind `getPatternStorageService`; `validatePatternFile` and `formatValidationResult`,
@@ -458,6 +460,9 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     transaction rollback and getStats failure logged; `be239af` §9 vector index probe and
     adaptive-compression fallbacks logged. Network calls already had timeouts (model load,
     HTTP embedding requests 10 s with transient-only retry, health checks, shutdown).
+  - Supervisor review: `33da755` §9 batch embedding: the breaker path rejects with no strategy
+    (it returned no embeddings and the caller cached `undefined`), and a batch with the wrong
+    vector count falls back per text with a warning (RED: 3 failed -> pass).
   - Review fixes: `bb5e009` BR-23 `/mcp` non-POST is 405 (SDK clients polled GET every
     second); `ac37880` cache-internal helpers un-exported.
   - Docs: `a5d01fd`, `fbc4410` and the commits above update BR-21..BR-23, FR-3, FR-5 and §9.
