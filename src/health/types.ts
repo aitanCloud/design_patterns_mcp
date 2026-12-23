@@ -3,18 +3,20 @@
  * Provides systematic monitoring and health assessment of system services
  */
 
+import { toError } from '../utils/type-guards.js';
+
 export enum HealthStatus {
   HEALTHY = 'healthy',
   DEGRADED = 'degraded',
   UNHEALTHY = 'unhealthy',
-  UNKNOWN = 'unknown'
+  UNKNOWN = 'unknown',
 }
 
 export enum HealthCheckSeverity {
   LOW = 'low',
   MEDIUM = 'medium',
   HIGH = 'high',
-  CRITICAL = 'critical'
+  CRITICAL = 'critical',
 }
 
 export interface HealthCheckResult {
@@ -27,6 +29,31 @@ export interface HealthCheckResult {
   error?: Error;
   severity?: HealthCheckSeverity;
   tags?: string[];
+}
+
+/**
+ * The UNHEALTHY result for a check that threw: `<label> failed: <cause>`, the cause as an
+ * `Error` (a thrown non-Error keeps its string form), HIGH severity. The one builder for the
+ * service's runner and every check's own catch (SPEC FR-5).
+ */
+export function failedCheckResult(
+  name: string,
+  label: string,
+  error: unknown,
+  startTime: number,
+  tags?: string[]
+): HealthCheckResult {
+  const cause = toError(error);
+  return {
+    name,
+    status: HealthStatus.UNHEALTHY,
+    message: `${label} failed: ${cause.message}`,
+    timestamp: new Date().toISOString(),
+    duration: Date.now() - startTime,
+    error: cause,
+    severity: HealthCheckSeverity.HIGH,
+    tags,
+  };
 }
 
 export interface HealthCheck {
@@ -140,7 +167,7 @@ export class HealthUtils {
       details,
       error,
       severity,
-      tags
+      tags,
     };
   }
 
@@ -174,7 +201,7 @@ export class HealthUtils {
       healthy: results.filter(r => r.status === HealthStatus.HEALTHY).length,
       degraded: results.filter(r => r.status === HealthStatus.DEGRADED).length,
       unhealthy: results.filter(r => r.status === HealthStatus.UNHEALTHY).length,
-      unknown: results.filter(r => r.status === HealthStatus.UNKNOWN).length
+      unknown: results.filter(r => r.status === HealthStatus.UNKNOWN).length,
     };
   }
 

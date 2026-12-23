@@ -11,10 +11,8 @@ import {
   HealthStatus,
   HealthUtils,
   HealthCheckConfig,
-  HealthCheckSeverity,
 } from './types.js';
-import { HealthCheck } from './types.js';
-import { toError } from '../utils/type-guards.js';
+import { HealthCheck, failedCheckResult } from './types.js';
 
 class SimpleHealthCheckRegistry implements HealthCheckRegistry {
   private checks = new Map<string, HealthCheck>();
@@ -116,16 +114,7 @@ export class HealthCheckService implements HealthService {
     try {
       return await Promise.race([check.check(), timeoutPromise]);
     } catch (error) {
-      return {
-        name: check.name,
-        status: HealthStatus.UNHEALTHY,
-        message: `Health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        timestamp: new Date().toISOString(),
-        duration: Date.now() - startTime,
-        error: toError(error),
-        severity: HealthCheckSeverity.HIGH,
-        tags: check.tags,
-      };
+      return failedCheckResult(check.name, 'Health check', error, startTime, check.tags);
     } finally {
       clearTimeout(timer);
     }

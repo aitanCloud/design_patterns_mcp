@@ -3,9 +3,14 @@
  * Monitors embedding service adapter and external API connectivity
  */
 
-import { HealthCheck, HealthStatus, HealthCheckResult, HealthCheckSeverity } from './types.js';
+import {
+  HealthCheck,
+  HealthStatus,
+  HealthCheckResult,
+  HealthCheckSeverity,
+  failedCheckResult,
+} from './types.js';
 import { EmbeddingServiceAdapter } from '../adapters/embedding-service-adapter.js';
-import { toError } from '../utils/type-guards.js';
 
 export class EmbeddingServiceHealthCheck implements HealthCheck {
   name = 'embedding-service';
@@ -71,16 +76,7 @@ export class EmbeddingServiceHealthCheck implements HealthCheck {
         tags: this.tags,
       };
     } catch (error) {
-      return {
-        name: this.name,
-        status: HealthStatus.UNHEALTHY,
-        message: `Embedding service check failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        timestamp: new Date().toISOString(),
-        duration: Date.now() - startTime,
-        error: toError(error),
-        severity: HealthCheckSeverity.HIGH,
-        tags: this.tags,
-      };
+      return failedCheckResult(this.name, 'Embedding service check', error, startTime, this.tags);
     }
   }
 }
