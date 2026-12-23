@@ -272,6 +272,17 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   (every value equal) keeps a finite scale (|value|, or 1 for zero) and zero point 0 and
   round-trips exactly; it once gave scale 0 and a non-finite zero point
   (`tests/unit/affine-quantize.test.ts`).
+- Caches: `CacheService` and `MultiLevelCache` share one key hash (`hashCacheKey`, FNV-1a), one
+  search key (`searchResultsKey`), one size estimate, one `getStats` entry snapshot and one guard
+  per cached value kind, all in `src/services/cache.ts`; a cached embedding containing NaN is a
+  miss. Pinned on both caches by `tests/unit/cache-shared-helpers.test.ts`.
+- Hybrid search telemetry: `search_start` and `search_error` carry one context (query cut to
+  100 chars, context id, strategy, user, session); `search_error` adds the cause
+  (`tests/unit/hybrid-search-telemetry.test.ts`).
+- Graph build (`GraphVectorService.buildKNNGraph`): patterns sharing a category get a 0.15 edge,
+  a shared tag a 0.1 edge, summed when both hold. A malformed tags or embedding JSON row is
+  logged with its pattern id and skipped; it used to abort the whole build
+  (`tests/unit/graph-vector-metadata-edges.test.ts`).
 - Performance: keyword search answers in well under 1 s on the full catalog
   (`tests/performance/`).
 

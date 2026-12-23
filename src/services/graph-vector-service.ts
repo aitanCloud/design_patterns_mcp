@@ -7,6 +7,7 @@
 import { VectorOperationsService } from './vector-operations.js';
 import { DatabaseManager } from './database-manager.js';
 import { logger } from './logger.js';
+import { toError } from '../utils/type-guards.js';
 import { TelemetryService } from './telemetry-service.js';
 import type { GraphNode, GraphResult, MultiHopResult } from '../types/search-strategy.js';
 
@@ -116,14 +117,10 @@ export class GraphVectorService {
 
     // For each pattern, find k nearest neighbors
     for (const { pattern_id, embedding } of embeddings) {
-      const parsedEmbedding: unknown = JSON.parse(embedding);
-      if (
-        !Array.isArray(parsedEmbedding) ||
-        !parsedEmbedding.every(value => typeof value === 'number')
-      ) {
+      const embeddingVector = this.parseEmbedding(pattern_id, embedding);
+      if (!embeddingVector) {
         continue;
       }
-      const embeddingVector = parsedEmbedding;
 
       // Find neighbors using vector operations
       const neighbors = this.vectorOps.searchSimilar(
@@ -184,6 +181,78 @@ export class GraphVectorService {
   }
 
   /**
+   * Link every pair in each group (i -> j for i < j) with `weight`: a new edge has distance
+   * 1 - weight; an existing edge gains the weight. Category groups use 0.15, tag groups 0.1.
+   */
+  private addGroupEdges(
+    graph: Map<string, GraphNode>,
+    groups: Map<string, string[]>,
+    weight: number
+  ): void {
+    for (const patternIds of groups.values()) {
+      for (let i = 0; i < patternIds.length; i++) {
+        const sourceNode = graph.get(patternIds[i]);
+        if (!sourceNode) continue;
+        for (let j = i + 1; j < patternIds.length; j++) {
+          const id = patternIds[j];
+          const existing = sourceNode.neighbors.find(n => n.id === id);
+          if (existing) {
+            existing.weight += weight;
+          } else {
+            sourceNode.neighbors.push({ id, distance: 1 - weight, weight });
+          }
+        }
+      }
+    }
+  }
+
+  /** A pattern's tags column as strings; malformed JSON is logged and read as no tags. */
+  private parseTags(patternId: string, raw: string | null | undefined): string[] {
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((tag): tag is string => typeof tag === 'string')
+        : [];
+    } catch (error) {
+      logger.warn('graph-vector-service', 'Malformed tags JSON; treating as no tags', {
+        patternId,
+        error: toError(error).message,
+      });
+      return [];
+    }
+  }
+
+  /** A stored embedding as numbers, or null (logged) when it is not a JSON number array. */
+  private parseEmbedding(patternId: string, raw: string): number[] | null {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      logger.warn(
+        'graph-vector-service',
+        'Malformed embedding JSON; pattern left out of the graph',
+        {
+          patternId,
+          error: toError(error).message,
+        }
+      );
+      return null;
+    }
+    if (!Array.isArray(parsed) || !parsed.every(value => typeof value === 'number')) {
+      logger.warn(
+        'graph-vector-service',
+        'Stored embedding is not a number array; pattern left out of the graph',
+        {
+          patternId,
+        }
+      );
+      return null;
+    }
+    return parsed;
+  }
+
+  /**
    * Add metadata-based edges (category, tags)
    */
   private addMetadataEdges(graph: Map<string, GraphNode>): void {
@@ -204,11 +273,7 @@ export class GraphVectorService {
         categoryPatterns.push(pattern.id);
       }
 
-      const parsedTags: unknown = pattern.tags ? JSON.parse(pattern.tags) : [];
-      const tags = Array.isArray(parsedTags)
-        ? parsedTags.filter((tag): tag is string => typeof tag === 'string')
-        : [];
-      for (const tag of tags) {
+      for (const tag of this.parseTags(pattern.id, pattern.tags)) {
         if (!tagGroups.has(tag)) {
           tagGroups.set(tag, []);
         }
@@ -219,55 +284,8 @@ export class GraphVectorService {
       }
     }
 
-    // Add category edges
-    for (const [, patternIds] of categoryGroups.entries()) {
-      const weight = 0.15; // Fixed weight for category edges
-      for (let i = 0; i < patternIds.length; i++) {
-        for (let j = i + 1; j < patternIds.length; j++) {
-          const id1 = patternIds[i];
-          const id2 = patternIds[j];
-
-          const sourceNode = graph.get(id1);
-          if (sourceNode) {
-            const existing = sourceNode.neighbors.find(n => n.id === id2);
-            if (existing) {
-              existing.weight += weight; // Boost existing edges
-            } else {
-              sourceNode.neighbors.push({
-                id: id2,
-                distance: 1 - weight,
-                weight,
-              });
-            }
-          }
-        }
-      }
-    }
-
-    // Add tag edges
-    for (const [, patternIds] of tagGroups.entries()) {
-      const weight = 0.1; // Fixed weight for tag edges
-      for (let i = 0; i < patternIds.length; i++) {
-        for (let j = i + 1; j < patternIds.length; j++) {
-          const id1 = patternIds[i];
-          const id2 = patternIds[j];
-
-          const sourceNode = graph.get(id1);
-          if (sourceNode) {
-            const existing = sourceNode.neighbors.find(n => n.id === id2);
-            if (existing) {
-              existing.weight += weight;
-            } else {
-              sourceNode.neighbors.push({
-                id: id2,
-                distance: 1 - weight,
-                weight,
-              });
-            }
-          }
-        }
-      }
-    }
+    this.addGroupEdges(graph, categoryGroups, 0.15);
+    this.addGroupEdges(graph, tagGroups, 0.1);
 
     logger.debug(
       'graph-vector-service',
@@ -505,13 +523,9 @@ export class GraphVectorService {
 
     if (!pattern) return undefined;
 
-    const parsedTags: unknown = pattern.tags ? JSON.parse(pattern.tags) : [];
-
     return {
       category: pattern.category,
-      tags: Array.isArray(parsedTags)
-        ? parsedTags.filter((tag): tag is string => typeof tag === 'string')
-        : [],
+      tags: this.parseTags(patternId, pattern.tags),
     };
   }
 
