@@ -77,4 +77,67 @@ describe('DatabaseManager prepared statements (SPEC BR-22)', () => {
       expect.any(Error)
     );
   });
+
+  it('transaction: a failed callback is rolled back and its own error rethrown', () => {
+    expect(() =>
+      db.transaction(() => {
+        db.execute('INSERT INTO t (n, label) VALUES (?, ?)', [4, 'four']);
+        throw new Error('callback failed');
+      })
+    ).toThrow('callback failed');
+    expect(db.queryOne<{ c: number }>('SELECT COUNT(*) AS c FROM t')).toEqual({ c: 3 });
+  });
+
+  it('transaction: a BEGIN that fails is not rolled back; the caller sees the BEGIN error', () => {
+    const warnSpy = vi.spyOn(logger, 'warn');
+    // A nested call: the inner BEGIN fails. Rolling back there ended the outer transaction, and the
+    // outer ROLLBACK then threw "no transaction is active", hiding the cause.
+    expect(() =>
+      db.transaction(() => {
+        db.execute('INSERT INTO t (n, label) VALUES (?, ?)', [4, 'four']);
+        db.transaction(() => db.execute('INSERT INTO t (n, label) VALUES (?, ?)', [5, 'five']));
+      })
+    ).toThrow(/within a transaction/);
+    expect(db.queryOne<{ c: number }>('SELECT COUNT(*) AS c FROM t')).toEqual({ c: 3 });
+    expect(warnSpy).not.toHaveBeenCalledWith(
+      'database-manager',
+      expect.stringContaining('ROLLBACK failed'),
+      expect.anything()
+    );
+  });
+
+  it('transaction: a ROLLBACK that fails is logged and the callback error is kept', () => {
+    const warnSpy = vi.spyOn(logger, 'warn');
+    expect(() =>
+      db.transaction(() => {
+        db.getDatabase().run('COMMIT'); // the callback ends the transaction itself
+        throw new Error('after commit');
+      })
+    ).toThrow('after commit');
+    expect(warnSpy).toHaveBeenCalledWith(
+      'database-manager',
+      'Transaction ROLLBACK failed',
+      expect.objectContaining({ cause: 'after commit' })
+    );
+  });
+
+  it('getStats: a failure is logged and reported in error, with empty stats', () => {
+    const warnSpy = vi.spyOn(logger, 'warn');
+    vi.spyOn(db.getDatabase(), 'exec').mockImplementation(() => {
+      throw new Error('pragma failed');
+    });
+
+    const stats = db.getStats();
+
+    expect(stats).toMatchObject({
+      pageCount: 0,
+      tableCount: 0,
+      tables: [],
+      journalMode: 'UNKNOWN',
+    });
+    expect(stats.error).toBe('Failed to get stats: pragma failed');
+    expect(warnSpy).toHaveBeenCalledWith('database-manager', 'Failed to get database stats', {
+      error: 'pragma failed',
+    });
+  });
 });

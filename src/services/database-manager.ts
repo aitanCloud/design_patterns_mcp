@@ -260,7 +260,8 @@ export class DatabaseManager {
 
   /**
    * Execute multiple SQL statements in a transaction (with retry logic)
-   * Retries on transient errors (SQLITE_BUSY, SQLITE_LOCKED)
+   * Retries on transient errors (SQLITE_BUSY, SQLITE_LOCKED). The caller always gets the error
+   * that failed the transaction, never one from cleaning it up (SPEC BR-22).
    */
   transaction<T>(callback: () => T, maxRetries: number = 3, retryDelay: number = 100): T {
     if (!this.db) {
@@ -270,13 +271,26 @@ export class DatabaseManager {
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
+      let began = false;
       try {
         this.db.run('BEGIN TRANSACTION');
+        began = true;
         const result = callback();
         this.db.run('COMMIT');
         return result;
       } catch (error) {
-        this.db.run('ROLLBACK');
+        // Roll back only the transaction this call opened (a failed BEGIN, e.g. a nested call,
+        // has none of its own); a failed ROLLBACK is logged and the original error kept.
+        if (began) {
+          try {
+            this.db.run('ROLLBACK');
+          } catch (rollbackError) {
+            logger.warn('database-manager', 'Transaction ROLLBACK failed', {
+              error: toError(rollbackError).message,
+              cause: toError(error).message,
+            });
+          }
+        }
 
         const errorMsg = error instanceof Error ? error.message : String(error);
         const isTransient =
@@ -340,19 +354,7 @@ export class DatabaseManager {
    */
   getStats(): DatabaseStats {
     if (!this.db) {
-      return {
-        filename: this.config.filename,
-        pageCount: 0,
-        pageSize: 0,
-        databaseSize: 0,
-        cacheSize: 0,
-        journalMode: 'UNKNOWN',
-        tableCount: 0,
-        indexCount: 0,
-        tables: [],
-        indexes: [],
-        error: 'Database not initialized',
-      };
+      return this.emptyStats('Database not initialized');
     }
 
     try {
@@ -388,20 +390,27 @@ export class DatabaseManager {
         indexes: indexes.map(i => i.name),
       };
     } catch (error) {
-      return {
-        filename: this.config.filename,
-        pageCount: 0,
-        pageSize: 0,
-        databaseSize: 0,
-        cacheSize: 0,
-        journalMode: 'UNKNOWN',
-        tableCount: 0,
-        indexCount: 0,
-        tables: [],
-        indexes: [],
-        error: `Failed to get stats: ${String(error)}`,
-      };
+      const message = toError(error).message;
+      logger.warn('database-manager', 'Failed to get database stats', { error: message });
+      return this.emptyStats(`Failed to get stats: ${message}`);
     }
+  }
+
+  /** Zeroed stats carrying why they could not be read. */
+  private emptyStats(error: string): DatabaseStats {
+    return {
+      filename: this.config.filename,
+      pageCount: 0,
+      pageSize: 0,
+      databaseSize: 0,
+      cacheSize: 0,
+      journalMode: 'UNKNOWN',
+      tableCount: 0,
+      indexCount: 0,
+      tables: [],
+      indexes: [],
+      error,
+    };
   }
 
   healthCheck(): HealthCheckResult {
