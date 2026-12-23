@@ -117,25 +117,21 @@ export class SqliteRelationshipRepository implements RelationshipRepository {
     sql += ' ORDER BY r.strength DESC, r.created_at DESC';
 
     const rows = this.db.query<RelationshipWithPatternsRow>(sql, params);
-    return Promise.resolve(rows.map(row => ({
-      id: row.id,
-      sourcePatternId: row.source_pattern_id,
-      targetPatternId: row.target_pattern_id,
-      type: row.type as RelationshipType,
-      strength: row.strength,
-      description: row.description ?? '',
-      createdAt: new Date(row.created_at),
-      sourcePattern: {
-        id: row.source_id,
-        name: row.source_name,
-        category: row.source_category,
-      },
-      targetPattern: {
-        id: row.target_id,
-        name: row.target_name,
-        category: row.target_category,
-      },
-    })));
+    return Promise.resolve(
+      rows.map(row => ({
+        ...this.mapRowToRelationship(row),
+        sourcePattern: {
+          id: row.source_id,
+          name: row.source_name,
+          category: row.source_category,
+        },
+        targetPattern: {
+          id: row.target_id,
+          name: row.target_name,
+          category: row.target_category,
+        },
+      }))
+    );
   }
 
   async save(input: CreateRelationshipInput): Promise<Relationship> {

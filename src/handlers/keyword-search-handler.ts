@@ -131,45 +131,7 @@ export class KeywordSearchHandler implements SearchHandler {
       await Promise.resolve(); // Ensure async execution for consistent behavior
       const startTime = Date.now();
 
-      const scorer = this.ensureBM25();
-
-      // BM25 scoring
-      const bm25Results = scorer.scoreQuery(request.query);
-      const normalized = scorer.normalizeScores(bm25Results);
-
-      // Build matches with normalized scores
-      const matches: MatchResult[] = [];
-
-      for (const result of normalized) {
-        // Apply category filter if specified
-        if (request.categories && request.categories.length > 0) {
-          const pattern = this.patternMap.get(result.id);
-          if (!pattern || !request.categories.includes(pattern.category)) {
-            continue;
-          }
-        }
-
-        const pattern = this.patternMap.get(result.id);
-        if (!pattern) continue;
-
-        const confidence = Math.min(Math.max(result.normalized, 0), 0.99);
-
-        if (confidence >= this.config.minConfidence) {
-          matches.push({
-            pattern,
-            confidence,
-            matchType: 'keyword' as const,
-            reasons: buildKeywordReasons(this.tokenizeQuery(request.query), pattern),
-            metadata: {
-              keywordScore: result.normalized,
-              finalScore: confidence,
-            },
-          });
-        }
-
-        // Stop after maxResults
-        if (matches.length >= this.config.maxResults) break;
-      }
+      const matches = this.scoreMatches(request, this.config.minConfidence, request.categories);
 
       const duration = Date.now() - startTime;
       structuredLogger.debug('keyword-search-handler', 'Keyword search completed', {
@@ -202,36 +164,8 @@ export class KeywordSearchHandler implements SearchHandler {
       await Promise.resolve(); // Ensure async execution for consistent behavior
       const startTime = Date.now();
 
-      const scorer = this.ensureBM25();
-
-      // BM25 scoring (no category filter for broad search)
-      const bm25Results = scorer.scoreQuery(request.query);
-      const normalized = scorer.normalizeScores(bm25Results);
-
-      const matches: MatchResult[] = [];
-
-      for (const result of normalized) {
-        const pattern = this.patternMap.get(result.id);
-        if (!pattern) continue;
-
-        const confidence = Math.min(Math.max(result.normalized, 0), 0.99);
-
-        // Use lower threshold for broad search
-        if (confidence >= this.config.broadSearchThreshold) {
-          matches.push({
-            pattern,
-            confidence,
-            matchType: 'keyword' as const,
-            reasons: buildKeywordReasons(this.tokenizeQuery(request.query), pattern),
-            metadata: {
-              keywordScore: result.normalized,
-              finalScore: confidence,
-            },
-          });
-        }
-
-        if (matches.length >= this.config.maxResults) break;
-      }
+      // Lower threshold and no category filter for broad search
+      const matches = this.scoreMatches(request, this.config.broadSearchThreshold);
 
       const duration = Date.now() - startTime;
       structuredLogger.debug('keyword-search-handler', 'Broad search completed', {
@@ -242,6 +176,46 @@ export class KeywordSearchHandler implements SearchHandler {
 
       return matches;
     });
+  }
+
+  /**
+   * BM25-score the query and keep matches at or above `threshold` (in score order, at most
+   * `maxResults`), optionally only in `categories`. The one loop for search and broadSearch.
+   */
+  private scoreMatches(
+    request: PatternRequest,
+    threshold: number,
+    categories?: string[]
+  ): MatchResult[] {
+    const scorer = this.ensureBM25();
+    const normalized = scorer.normalizeScores(scorer.scoreQuery(request.query));
+    const queryTokens = this.tokenizeQuery(request.query);
+    const matches: MatchResult[] = [];
+
+    for (const result of normalized) {
+      const pattern = this.patternMap.get(result.id);
+      if (!pattern) continue;
+      if (categories && categories.length > 0 && !categories.includes(pattern.category)) continue;
+
+      const confidence = Math.min(Math.max(result.normalized, 0), 0.99);
+
+      if (confidence >= threshold) {
+        matches.push({
+          pattern,
+          confidence,
+          matchType: 'keyword' as const,
+          reasons: buildKeywordReasons(queryTokens, pattern),
+          metadata: {
+            keywordScore: result.normalized,
+            finalScore: confidence,
+          },
+        });
+      }
+
+      if (matches.length >= this.config.maxResults) break;
+    }
+
+    return matches;
   }
 
   /**

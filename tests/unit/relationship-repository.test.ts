@@ -171,6 +171,28 @@ describe('SqliteRelationshipRepository', () => {
     });
   });
 
+  describe('findWithPatterns', () => {
+    it('maps each row like findBySourceId and adds both patterns', async () => {
+      await repository.save({
+        sourcePatternId: 'adapter',
+        targetPatternId: 'facade',
+        type: 'related',
+        description: 'Both structural',
+      });
+      const [plain] = await repository.findBySourceId('adapter');
+
+      const [joined] = await repository.findWithPatterns({ sourcePatternId: 'adapter' });
+
+      const { sourcePattern, targetPattern, ...relationship } = joined;
+      expect(relationship).toEqual(plain);
+      expect(relationship.createdAt).toBeInstanceOf(Date);
+      expect(sourcePattern.id).toBe('adapter');
+      expect(targetPattern.id).toBe('facade');
+      expect(typeof sourcePattern.name).toBe('string');
+      expect(typeof targetPattern.category).toBe('string');
+    });
+  });
+
   describe('findByTargetId', () => {
     it('should return relationships for target pattern', async () => {
       await repository.save({
