@@ -149,12 +149,12 @@
     "@types/node": "^20.19.43",
     "@types/sql.js": "^1.16.1",
     "@vitest/coverage-v8": "^4.1.12",
-    "bun-types": "^1.5.0",
+    "bun-types": "^1.4.5",
     "eslint": "^10.17.0",
-    "globals": "^17.15.1",
-    "rimraf": "^6.1.6",
+    "globals": "^17.15.0",
+    "rimraf": "^6.1.5",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.77.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.1.12"
   },
   "overrides": {
