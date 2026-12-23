@@ -452,5 +452,6 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     transaction rollback and getStats failure logged; `be239af` §9 vector index probe and
     adaptive-compression fallbacks logged. Network calls already had timeouts (model load,
     HTTP embedding requests 10 s with transient-only retry, health checks, shutdown).
-  - Review fixes: `bb5e009` BR-23 `/mcp` non-POST is 405 (SDK clients polled GET every second); `ac37880` cache-internal helpers un-exported.
+  - Review fixes: `bb5e009` BR-23 `/mcp` non-POST is 405 (SDK clients polled GET every
+    second); `ac37880` cache-internal helpers un-exported.
   - Docs: `a5d01fd`, `fbc4410` and the commits above update BR-21..BR-23, FR-3, FR-5 and §9.
