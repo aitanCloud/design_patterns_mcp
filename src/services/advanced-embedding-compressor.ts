@@ -5,6 +5,7 @@
  */
 
 import { logger } from './logger.js';
+import { toError } from '../utils/type-guards.js';
 import { dequantizeLinear } from './embedding-compressor.js';
 
 /**
@@ -573,7 +574,7 @@ export class AdvancedEmbeddingCompressor {
         'Recommended technique failed, trying alternatives',
         {
           technique: analysis.recommendedTechnique,
-          error: (error as Error).message,
+          error: toError(error).message,
         }
       );
     }
@@ -591,8 +592,11 @@ export class AdvancedEmbeddingCompressor {
         if (result.stats.accuracyDrop <= this.config.minAccuracyDrop) {
           return result;
         }
-      } catch {
-        continue;
+      } catch (error) {
+        logger.warn('advanced-embedding-compressor', 'Alternative technique failed', {
+          technique,
+          error: toError(error).message,
+        });
       }
     }
 

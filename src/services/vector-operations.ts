@@ -249,7 +249,10 @@ export class VectorOperationsService {
         WHERE type = 'virtual table' AND name = 'vec_pattern_embeddings'
       `);
       return result ? result.count > 0 : false;
-    } catch {
+    } catch (error) {
+      logger.warn('vector-operations', 'Vector index probe failed; treating the index as absent', {
+        error: toError(error).message,
+      });
       return false;
     }
   }

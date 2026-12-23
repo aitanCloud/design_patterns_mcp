@@ -3,7 +3,8 @@
  * Testing compression techniques from arXiv 2402.06761
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { logger } from '../../src/services/logger.js';
 import {
   AdvancedEmbeddingCompressor,
   CompressionTechnique,
@@ -32,6 +33,31 @@ describe('AdvancedEmbeddingCompressor', () => {
       adaptiveThreshold: 0.7,
       minAccuracyDrop: 0.05,
     });
+  });
+
+  it('adaptive: an alternative technique that fails is logged, then the next is tried', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn');
+    const original = compressor.compress.bind(compressor);
+    // The recommended technique and all three alternatives fail; the final fallback succeeds.
+    let failures = 0;
+    const spy = vi.spyOn(compressor, 'compress').mockImplementation((embedding, technique) => {
+      if (technique !== CompressionTechnique.ADAPTIVE && failures < 4) {
+        failures++;
+        return Promise.reject(new Error('quantizer unavailable'));
+      }
+      return original(embedding, technique);
+    });
+
+    const result = await compressor.compress(testEmbedding, CompressionTechnique.ADAPTIVE);
+
+    expect(result).toBeDefined();
+    expect(warnSpy).toHaveBeenCalledWith(
+      'advanced-embedding-compressor',
+      'Alternative technique failed',
+      { technique: CompressionTechnique.QUANTIZATION_8BIT, error: 'quantizer unavailable' }
+    );
+    spy.mockRestore();
+    warnSpy.mockRestore();
   });
 
   describe('Compression Techniques', () => {
