@@ -187,7 +187,15 @@ class DesignPatternsMCPServer {
     }
 
     // Initialize MCP server
-    this.server = new Server(
+    this.server = this.createProtocolServer();
+  }
+
+  /**
+   * An MCP protocol Server with every tool and resource handler. The stdio transport uses one;
+   * HTTP mode builds one per request (SPEC BR-23), since a Server takes one transport.
+   */
+  private createProtocolServer(): Server {
+    const server = new Server(
       {
         name: 'design-patterns-mcp',
         version: '0.7.2',
@@ -200,17 +208,13 @@ class DesignPatternsMCPServer {
       }
     );
 
-    this.setupHandlers();
-  }
-
-  private setupHandlers(): void {
     // List available tools
-    this.server.setRequestHandler(ListToolsRequestSchema, () => {
+    server.setRequestHandler(ListToolsRequestSchema, () => {
       return { tools: CANONICAL_TOOL_DEFINITIONS };
     });
 
     // Handle tool calls with rate limiting
-    this.server.setRequestHandler(CallToolRequestSchema, async request => {
+    server.setRequestHandler(CallToolRequestSchema, async request => {
       const { name, arguments: args } = request.params;
 
       // Apply rate limiting to tool calls
@@ -238,7 +242,7 @@ class DesignPatternsMCPServer {
     });
 
     // List available resources
-    this.server.setRequestHandler(ListResourcesRequestSchema, () => {
+    server.setRequestHandler(ListResourcesRequestSchema, () => {
       return {
         resources: [
           {
@@ -264,7 +268,7 @@ class DesignPatternsMCPServer {
     });
 
     // Handle resource reads
-    this.server.setRequestHandler(ReadResourceRequestSchema, request => {
+    server.setRequestHandler(ReadResourceRequestSchema, request => {
       const { uri } = request.params;
 
       switch (uri) {
@@ -280,9 +284,11 @@ class DesignPatternsMCPServer {
     });
 
     // Error handling
-    this.server.onerror = error => {
+    server.onerror = error => {
       this.logger.error('mcp-server', 'Server error', toError(error));
     };
+
+    return server;
   }
 
   // Tool handlers (search and count are shared with the HTTP handlers, SPEC BR-21)
@@ -530,7 +536,7 @@ class DesignPatternsMCPServer {
   startHttp(): Promise<void> {
     return startHttpServer({
       config: this.config,
-      mcpServer: this.server,
+      createMcpServer: () => this.createProtocolServer(),
       healthService: this.healthCheckService,
       logger: this.logger,
       healthCacheTtlMs: this.config.healthCacheTtlMs,

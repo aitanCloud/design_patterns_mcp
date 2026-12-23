@@ -173,6 +173,16 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   (`runPrepared`): the pooled statement is bound, stepped and reset for reuse even when a step
   fails, and a failure is logged as `<Execute|Query> failed: <sql>` with the cause and rethrown.
   Pinned by `tests/unit/database-manager-statements.test.ts`.
+- **BR-23** HTTP mode serves every request. Each `/mcp` request gets its own stateless
+  transport and its own MCP `Server` (`createMcpServer`, built by the server's
+  `createProtocolServer` with the same handlers stdio uses), closed after the JSON response, because
+  the SDK allows one transport per Server. Before, the one Server was connected again per request,
+  so only the first request after start worked: every later one failed "Already connected to a
+  transport" and bun answered 500 with its development error page (stack and cwd). `Bun.serve`
+  now runs with `development: false` and an `error` handler that logs "HTTP request failed" with
+  the cause and answers `{"error":"Internal server error"}` (500). Pinned by
+  `tests/unit/http-transport-requests.test.ts` and, under bun with BR-11's token checks,
+  `tests/e2e/mcp-server-http.test.ts`.
 
 ## 5. Functional requirements
 
@@ -264,6 +274,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   tools (eslint 10, vite 8 via vitest) need more, below; they never reach a consumer install.
   Development (lint, tests) needs a Node that eslint 10 supports (`^20.19.0 || ^22.13.0 || >=24`);
   the tests and `eslint.config.mjs` also use `import.meta.dirname` (Node >= 20.11).
+  HTTP mode runs only under bun (`Bun.serve`), so the gate needs `bun` on PATH for
+  `tests/e2e/mcp-server-http.test.ts` (BR-23); it fails with that message when bun is missing.
 
 ## 11. Open questions
 
