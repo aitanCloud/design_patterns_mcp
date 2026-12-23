@@ -3,6 +3,7 @@ import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { CANONICAL_TOOL_NAMES } from '../../src/mcp/canonical-tools.js';
 
 const projectRoot = path.resolve(import.meta.dirname, '../..');
@@ -46,6 +47,16 @@ describe('MCP server compiled binary E2E', () => {
       const countBlocks = countResult.content as Array<{ type: string; text?: string }>;
       const countText = countBlocks.find(block => block.type === 'text');
       expect(countText?.text).toMatch(/Total design patterns/i);
+
+      // BR-2, BR-21: a bad count_patterns input gets the validator's error naming the field (the
+      // code every tool's validation uses), not InternalError "Pattern count failed" (the stdio
+      // copy used to wrap the validator's error).
+      const badCount = client.callTool({
+        name: 'count_patterns',
+        arguments: { includeDetails: 'yes' },
+      });
+      await expect(badCount).rejects.toMatchObject({ code: ErrorCode.InvalidRequest });
+      await expect(badCount).rejects.toThrow(/includeDetails/);
 
       const searchResult = await client.callTool({
         name: 'search_patterns',

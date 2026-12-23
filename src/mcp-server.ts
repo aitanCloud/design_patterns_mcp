@@ -24,18 +24,18 @@ import { MigrationManager } from './services/migrations.js';
 import { PatternSeeder } from './services/pattern-seeder.js';
 import { logger } from './services/logger.js';
 import { MCPRateLimiter } from './utils/rate-limiter.js';
-import { SearchMediator, type SearchStrategy } from './handlers/search-mediator.js';
+import { SearchMediator } from './handlers/search-mediator.js';
 import { CacheService } from './services/cache.js';
 import { InputValidator } from './utils/input-validation.js';
 import { SimpleContainer, configureContainer, TOKENS } from './core/container.js';
 import { MCPServerConfigBuilder, type MCPServerConfig } from './core/config-builder.js';
 import { CANONICAL_TOOL_DEFINITIONS } from './mcp/canonical-tools.js';
-import {
-  buildPatternRequest,
-  formatFindPatternsResult,
-  formatSearchResultsFromRecommendations,
-} from './mcp/tool-formatters.js';
 import { formatPatternDetailsText } from './mcp/pattern-details-formatter.js';
+import {
+  runCountPatternsTool,
+  runFindPatternsTool,
+  runSearchPatternsTool,
+} from './mcp/tool-handlers.js';
 import { formatHealthReportText } from './mcp/health-formatter.js';
 import { startHttpServer } from './mcp/http-transport.js';
 import type { PatternRow, PatternImplementation, CountResult } from './mcp/types.js';
@@ -285,50 +285,13 @@ class DesignPatternsMCPServer {
     };
   }
 
-  // Tool handlers
-  private async handleFindPatterns(args: unknown): Promise<CallToolResult> {
-    const validatedArgs = InputValidator.validateFindPatternsArgs(args);
-    const request = buildPatternRequest(validatedArgs.query, {
-      categories: validatedArgs.categories,
-      maxResults: validatedArgs.maxResults,
-      programmingLanguage: validatedArgs.programmingLanguage,
-    });
-
-    const recommendations = await this.searchMediator.search(request);
-
-    return {
-      content: [
-        {
-          type: 'text',
-          text: formatFindPatternsResult(recommendations),
-        },
-      ],
-    };
+  // Tool handlers (search and count are shared with the HTTP handlers, SPEC BR-21)
+  private handleFindPatterns(args: unknown): Promise<CallToolResult> {
+    return runFindPatternsTool(this.searchMediator, args);
   }
 
-  private async handleSearchPatterns(args: unknown): Promise<CallToolResult> {
-    const validatedArgs = InputValidator.validateSearchPatternsArgs(args);
-    const request = buildPatternRequest(validatedArgs.query, {
-      maxResults: validatedArgs.limit,
-    });
-    const searchResult = await this.searchMediator.searchByType(
-      request,
-      validatedArgs.searchType as SearchStrategy
-    );
-
-    return {
-      content: [
-        {
-          type: 'text',
-          text: formatSearchResultsFromRecommendations(
-            validatedArgs.query,
-            searchResult.searchTypeUsed,
-            searchResult.degraded,
-            searchResult.recommendations
-          ),
-        },
-      ],
-    };
+  private handleSearchPatterns(args: unknown): Promise<CallToolResult> {
+    return runSearchPatternsTool(this.searchMediator, args);
   }
 
   private async handleGetPatternDetails(args: unknown): Promise<CallToolResult> {
@@ -400,49 +363,7 @@ class DesignPatternsMCPServer {
   }
 
   private handleCountPatterns(args: unknown): CallToolResult {
-    try {
-      const validatedArgs = InputValidator.validateCountPatternsArgs(args);
-      // OPTIMIZATION: Use COUNT instead of loading all rows
-      const totalResult = this.db.queryOne<{ total: number }>(
-        'SELECT COUNT(*) as total FROM patterns'
-      );
-      const total = totalResult?.total ?? 0;
-
-      if (validatedArgs.includeDetails) {
-        // Get category breakdown efficiently
-        const breakdown = this.db.query<{ category: string; count: number }>(
-          'SELECT category, COUNT(*) as count FROM patterns GROUP BY category ORDER BY count DESC'
-        );
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text:
-                `## Total Design Patterns: ${total}\n\n` +
-                `### Breakdown by Category:\n` +
-                breakdown.map(item => `- **${item.category}**: ${item.count} patterns`).join('\n') +
-                '\n\n' +
-                `*Total patterns from all sources: ${total}*`,
-            },
-          ],
-        };
-      } else {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Total design patterns in database: **${total}**`,
-            },
-          ],
-        };
-      }
-    } catch (error) {
-      throw new McpError(
-        ErrorCode.InternalError,
-        `Pattern count failed: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
-    }
+    return runCountPatternsTool(this.db, args);
   }
 
   private async handleGetHealthStatus(args: unknown): Promise<CallToolResult> {
