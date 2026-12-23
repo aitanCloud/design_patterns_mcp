@@ -7,6 +7,7 @@
 import { VectorOperationsService } from './vector-operations.js';
 import { DatabaseManager } from './database-manager.js';
 import { logger } from './logger.js';
+import { toError } from '../utils/type-guards.js';
 import { CacheService } from './cache.js';
 import { TelemetryService } from './telemetry-service.js';
 import {
@@ -560,6 +561,30 @@ export class HybridSearchEngine {
   }
 
   /**
+   * Telemetry for one search: the query (first 100 chars), context id, strategy, user and
+   * session, plus `extra` (search_error adds the cause).
+   */
+  private recordSearchEvent(
+    type: 'search_start' | 'search_error',
+    query: string,
+    searchContext: SearchContext,
+    extra: Record<string, unknown> = {}
+  ): void {
+    this.telemetryService?.recordEvent({
+      type,
+      timestamp: new Date(),
+      context: {
+        query: query.substring(0, 100),
+        contextId: searchContext.id,
+        strategy: searchContext.strategy,
+        userId: searchContext.userId,
+        sessionId: searchContext.sessionId,
+        ...extra,
+      },
+    });
+  }
+
+  /**
    * Main search method implementing Blended RAG
    */
   async search(
@@ -584,20 +609,7 @@ export class HybridSearchEngine {
       steps: [],
     };
 
-    // Record search start
-    if (this.telemetryService) {
-      this.telemetryService.recordEvent({
-        type: 'search_start',
-        timestamp: new Date(),
-        context: {
-          query: query.substring(0, 100),
-          contextId: searchContext.id,
-          strategy: searchContext.strategy,
-          userId: searchContext.userId,
-          sessionId: searchContext.sessionId,
-        },
-      });
-    }
+    this.recordSearchEvent('search_start', query, searchContext);
 
     try {
       // Step 1: Analyze query
@@ -697,22 +709,11 @@ export class HybridSearchEngine {
 
       return blendedResults;
     } catch (error) {
-      // Record error telemetry
-      if (this.telemetryService) {
-        this.telemetryService.recordEvent({
-          type: 'search_error',
-          timestamp: new Date(),
-          context: {
-            query: query.substring(0, 100),
-            contextId: searchContext.id,
-            strategy: searchContext.strategy,
-            userId: searchContext.userId,
-            sessionId: searchContext.sessionId,
-          },
-        });
-      }
+      this.recordSearchEvent('search_error', query, searchContext, {
+        error: toError(error).message,
+      });
 
-      logger.error('hybrid-search-engine', 'Search failed', error as Error, {
+      logger.error('hybrid-search-engine', 'Search failed', toError(error), {
         query,
         contextId: searchContext.id,
       });
