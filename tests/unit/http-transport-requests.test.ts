@@ -74,6 +74,31 @@ describe('HTTP transport requests (SPEC BR-23)', () => {
     expect(createMcpServer).toHaveBeenCalledTimes(5);
   });
 
+  it.each(['GET', 'DELETE'])(
+    '%s /mcp is 405 with Allow: POST and builds no MCP server (stateless: no SSE stream, no session)',
+    async method => {
+      const serve = captureServe();
+      const createMcpServer = vi.fn(toolServer);
+      await startHttpServer({ config, createMcpServer, logger: logger as never });
+      const { fetch } = serve.options();
+
+      const res = await fetch(
+        new Request('http://127.0.0.1/mcp', {
+          method,
+          headers: { accept: 'text/event-stream' },
+        })
+      );
+
+      expect(res.status).toBe(405);
+      expect(res.headers.get('allow')).toBe('POST');
+      expect(await res.json()).toMatchObject({
+        jsonrpc: '2.0',
+        error: { message: 'Method not allowed.' },
+      });
+      expect(createMcpServer).not.toHaveBeenCalled();
+    }
+  );
+
   it('a failed request is logged and answered with a JSON 500 without the stack', async () => {
     const serve = captureServe();
     await startHttpServer({

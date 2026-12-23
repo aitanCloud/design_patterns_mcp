@@ -179,7 +179,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   cause. `getStats()` logs a failure as a warning and returns zeroed stats whose `error` is
   `Failed to get stats: <cause>` (it was silent and read `Error: ...`).
   Pinned by `tests/unit/database-manager-statements.test.ts`.
-- **BR-23** HTTP mode serves every request. Each `/mcp` request gets its own stateless
+- **BR-23** HTTP mode serves every request. `/mcp` accepts only `POST`: any other method (a
+  client's `GET` for an SSE stream, `DELETE` for a session) is answered `405`, `Allow: POST`, a
+  JSON-RPC error body, and builds no server; served as an instantly-closed stream, the SDK client
+  re-opened its GET about once a second while connected. Each `POST /mcp` gets its own stateless
   transport and its own MCP `Server` (`createMcpServer`, built by the server's
   `createProtocolServer` with the same handlers stdio uses), closed after the JSON response, because
   the SDK allows one transport per Server. Before, the one Server was connected again per request,

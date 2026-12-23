@@ -90,6 +90,20 @@ export function startHttpServer(options: HttpTransportOptions): Promise<void> {
       }
 
       if (url.pathname === mcpEndpoint || url.pathname.startsWith(`${mcpEndpoint}/`)) {
+        // Stateless JSON mode has no SSE stream (GET) and no session to end (DELETE). Answering
+        // 405 tells SDK clients so; a GET served as an instantly-closed stream made them
+        // reconnect about once a second for the whole connection (SPEC BR-23).
+        if (req.method !== 'POST') {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: 'Method not allowed.' },
+              id: null,
+            }),
+            { status: 405, headers: { 'Content-Type': 'application/json', Allow: 'POST' } }
+          );
+        }
+
         const clientKey =
           req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
           req.headers.get('x-api-key') ??
