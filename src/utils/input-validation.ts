@@ -429,6 +429,14 @@ export class InputValidator {
     });
   }
 
+  /** A tool's arguments as a record; anything else is InvalidParams (BR-2). */
+  private static requireArgsObject(args: unknown): Record<string, unknown> {
+    if (typeof args !== 'object' || args === null) {
+      throw new McpError(ErrorCode.InvalidParams, 'Invalid arguments: expected object');
+    }
+    return args as Record<string, unknown>;
+  }
+
   /**
    * Throws an MCP error if validation fails
    */
@@ -450,10 +458,7 @@ export class InputValidator {
     maxResults: number;
     programmingLanguage?: string;
   } {
-    if (typeof args !== 'object' || args === null) {
-      throw new McpError(ErrorCode.InvalidParams, 'Invalid arguments: expected object');
-    }
-    const obj = args as Record<string, unknown>;
+    const obj = this.requireArgsObject(args);
     const queryResult = this.validateSearchQuery(obj.query);
     this.throwIfInvalid(queryResult);
 
@@ -482,10 +487,7 @@ export class InputValidator {
     searchType: string;
     limit: number;
   } {
-    if (typeof args !== 'object' || args === null) {
-      throw new McpError(ErrorCode.InvalidParams, 'Invalid arguments: expected object');
-    }
-    const obj = args as Record<string, unknown>;
+    const obj = this.requireArgsObject(args);
     const queryResult = this.validateSearchQuery(obj.query);
     this.throwIfInvalid(queryResult);
 
@@ -515,10 +517,7 @@ export class InputValidator {
   static validateGetPatternDetailsArgs(args: unknown): {
     patternId: string;
   } {
-    if (typeof args !== 'object' || args === null) {
-      throw new McpError(ErrorCode.InvalidParams, 'Invalid arguments: expected object');
-    }
-    const obj = args as Record<string, unknown>;
+    const obj = this.requireArgsObject(args);
     const patternIdResult = this.validatePatternId(obj.patternId);
     this.throwIfInvalid(patternIdResult);
 
@@ -533,10 +532,7 @@ export class InputValidator {
   static validateCountPatternsArgs(args: unknown): {
     includeDetails: boolean;
   } {
-    if (typeof args !== 'object' || args === null) {
-      throw new McpError(ErrorCode.InvalidParams, 'Invalid arguments: expected object');
-    }
-    const obj = args as Record<string, unknown>;
+    const obj = this.requireArgsObject(args);
     const includeDetailsResult = this.validateIncludeDetails(obj.includeDetails);
     this.throwIfInvalid(includeDetailsResult);
 

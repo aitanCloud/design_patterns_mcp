@@ -257,20 +257,18 @@ export class HybridSearchCombiner {
    * Apply weights to semantic matches
    */
   applySemanticWeight(matches: MatchResult[], weight: number): MatchResult[] {
-    return matches.map(match => ({
-      ...match,
-      confidence: match.confidence * weight,
-      metadata: {
-        ...match.metadata,
-        finalScore: match.confidence * weight,
-      },
-    }));
+    return this.applyWeight(matches, weight);
   }
 
   /**
    * Apply weights to keyword matches
    */
   applyKeywordWeight(matches: MatchResult[], weight: number): MatchResult[] {
+    return this.applyWeight(matches, weight);
+  }
+
+  /** Scale each match's confidence by `weight`, recorded as its `finalScore`. */
+  private applyWeight(matches: MatchResult[], weight: number): MatchResult[] {
     return matches.map(match => ({
       ...match,
       confidence: match.confidence * weight,

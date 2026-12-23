@@ -3,7 +3,7 @@
  * Handles vector embeddings, similarity search, and vector database operations
  */
 import { DatabaseManager } from './database-manager.js';
-import { EmbeddingCompressor } from './embedding-compressor.js';
+import { EmbeddingCompressor, dequantizeLinear } from './embedding-compressor.js';
 import { AdvancedEmbeddingCompressor } from './advanced-embedding-compressor.js';
 import {
   EmbeddingModel,
@@ -130,27 +130,16 @@ export class VectorOperationsService {
       // For now, return as-is if it's an array
       if (Array.isArray(compressed)) {
         return compressed;
-      } else if (compressed instanceof Int8Array || compressed instanceof Uint8Array) {
-        // Simple dequantization
+      } else if (
+        compressed instanceof Int8Array ||
+        compressed instanceof Uint8Array ||
+        compressed instanceof Int16Array
+      ) {
         const scale =
           typeof metadata.quantizationScale === 'number' ? metadata.quantizationScale : 1.0;
         const zeroPoint =
           typeof metadata.quantizationZeroPoint === 'number' ? metadata.quantizationZeroPoint : 0;
-        const result: number[] = [];
-        for (let i = 0; i < compressed.length; i++) {
-          result.push((compressed[i] - zeroPoint) * scale);
-        }
-        return result;
-      } else if (compressed instanceof Int16Array) {
-        const scale =
-          typeof metadata.quantizationScale === 'number' ? metadata.quantizationScale : 1.0;
-        const zeroPoint =
-          typeof metadata.quantizationZeroPoint === 'number' ? metadata.quantizationZeroPoint : 0;
-        const result: number[] = [];
-        for (let i = 0; i < compressed.length; i++) {
-          result.push((compressed[i] - zeroPoint) * scale);
-        }
-        return result;
+        return dequantizeLinear(compressed, scale, zeroPoint);
       }
       throw new Error('Unsupported compressed format');
     } else {
