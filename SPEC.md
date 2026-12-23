@@ -172,6 +172,12 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - **BR-22** `DatabaseManager.execute`, `query` and `queryOne` share one prepared-statement path
   (`runPrepared`): the pooled statement is bound, stepped and reset for reuse even when a step
   fails, and a failure is logged as `<Execute|Query> failed: <sql>` with the cause and rethrown.
+  `transaction()` rolls back only a transaction its own `BEGIN` opened, and a `ROLLBACK` that
+  fails is logged as a warning while the caller still gets the error that failed the
+  transaction. Before, a failed `BEGIN` (a nested call) still ran `ROLLBACK`, which ended the
+  outer transaction, and the outer `ROLLBACK` then threw "no transaction is active", hiding the
+  cause. `getStats()` logs a failure as a warning and returns zeroed stats whose `error` is
+  `Failed to get stats: <cause>` (it was silent and read `Error: ...`).
   Pinned by `tests/unit/database-manager-statements.test.ts`.
 - **BR-23** HTTP mode serves every request. Each `/mcp` request gets its own stateless
   transport and its own MCP `Server` (`createMcpServer`, built by the server's
@@ -254,6 +260,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   TTY; a rethrown error keeps the original as `cause`. Accept: `tests/unit/log-line-format.test.ts`.
   A caught value becomes an `Error` through one helper, `toError` (`src/utils/type-guards.ts`;
   `tests/unit/to-error.test.ts`). Log lines are written at once and follow `LOG_LEVEL` (BR-19).
+  A best-effort fallback still logs why it fell back: the vector index probe
+  (`hasVectorIndex`, `tests/unit/vector-index-probe.test.ts`) and each adaptive-compression
+  technique that fails (`tests/unit/advanced-embedding-compressor.test.ts`) log a warning with
+  the cause; both used to be empty `catch` blocks.
 - Performance: keyword search answers in well under 1 s on the full catalog
   (`tests/performance/`).
 
