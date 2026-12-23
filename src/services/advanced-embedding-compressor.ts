@@ -6,7 +6,7 @@
 
 import { logger } from './logger.js';
 import { toError } from '../utils/type-guards.js';
-import { dequantizeLinear } from './embedding-compressor.js';
+import { affineQuantize, dequantizeLinear } from './embedding-compressor.js';
 
 /**
  * Compression techniques from the paper
@@ -656,32 +656,15 @@ export class AdvancedEmbeddingCompressor {
     quantizationScale: number;
     quantizationZeroPoint: number;
   } {
-    // Find min and max
-    let min = Infinity;
-    let max = -Infinity;
-    for (const val of embedding) {
-      if (val < min) min = val;
-      if (val > max) max = val;
-    }
-
-    // Calculate quantization parameters
     const qmin = bits === 4 ? -8 : bits === 8 ? -128 : -32768;
     const qmax = bits === 4 ? 7 : bits === 8 ? 127 : 32767;
-    const scale = (max - min) / (qmax - qmin);
-    const zeroPoint = Math.round(qmin - min / scale);
-
-    // Quantize
-    const quantized =
-      bits === 4
-        ? new Int8Array(embedding.length) // Will store 4-bit packed
-        : bits === 8
-          ? new Int8Array(embedding.length)
-          : new Int16Array(embedding.length);
-
-    for (let i = 0; i < embedding.length; i++) {
-      const clamped = Math.max(qmin, Math.min(qmax, Math.round(embedding[i] / scale + zeroPoint)));
-      quantized[i] = clamped;
-    }
+    // 4-bit codes are stored one per Int8 slot.
+    const { quantized, scale, zeroPoint } = affineQuantize(
+      embedding,
+      qmin,
+      qmax,
+      bits === 16 ? new Int16Array(embedding.length) : new Int8Array(embedding.length)
+    );
 
     // Calculate reconstruction error
     const reconstructed = dequantizeLinear(quantized, scale, zeroPoint);

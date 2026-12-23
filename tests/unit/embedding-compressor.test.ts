@@ -94,7 +94,9 @@ describe('EmbeddingCompressor', () => {
       const result = compressor.quantize8Bit(constantEmbedding);
 
       expect(result.quantized.length).toBe(constantEmbedding.length);
-      expect(result.scale).toBe(0); // All values are the same
+      // A constant embedding keeps a finite scale and round-trips exactly (SPEC §9).
+      expect(result.scale).toBe(0.5);
+      expect(result.zeroPoint).toBe(0);
     });
 
     it('should produce values in int8 range', () => {

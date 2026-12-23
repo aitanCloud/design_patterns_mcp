@@ -267,6 +267,11 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   (`hasVectorIndex`, `tests/unit/vector-index-probe.test.ts`) and each adaptive-compression
   technique that fails (`tests/unit/advanced-embedding-compressor.test.ts`) log a warning with
   the cause; both used to be empty `catch` blocks.
+- Embedding compression: both compressors quantize through one `affineQuantize` and restore
+  through one `dequantizeLinear` (`src/services/embedding-compressor.ts`). A constant embedding
+  (every value equal) keeps a finite scale (|value|, or 1 for zero) and zero point 0 and
+  round-trips exactly; it once gave scale 0 and a non-finite zero point
+  (`tests/unit/affine-quantize.test.ts`).
 - Performance: keyword search answers in well under 1 s on the full catalog
   (`tests/performance/`).
 

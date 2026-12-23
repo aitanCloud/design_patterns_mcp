@@ -52,6 +52,35 @@ export function dequantizeLinear(
   return Array.from(quantized, q => (q - zeroPoint) * scale);
 }
 
+/**
+ * Affine quantization of `embedding` into `[qmin, qmax]`, written into `out` (the inverse is
+ * `dequantizeLinear`). A constant embedding (max === min) would give scale 0 and a non-finite
+ * zero point, so it uses scale |value| (1 for zero) and zero point 0: every code is -1, 0 or 1
+ * and the round trip is exact.
+ */
+export function affineQuantize<T extends Int8Array | Int16Array>(
+  embedding: readonly number[],
+  qmin: number,
+  qmax: number,
+  out: T
+): { quantized: T; scale: number; zeroPoint: number } {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const val of embedding) {
+    if (val < min) min = val;
+    if (val > max) max = val;
+  }
+
+  const constant = max === min;
+  const scale = constant ? Math.abs(min) || 1 : (max - min) / (qmax - qmin);
+  const zeroPoint = constant ? 0 : Math.round(qmin - min / scale);
+
+  for (let i = 0; i < embedding.length; i++) {
+    out[i] = Math.max(qmin, Math.min(qmax, Math.round(embedding[i] / scale + zeroPoint)));
+  }
+  return { quantized: out, scale, zeroPoint };
+}
+
 export class EmbeddingCompressor {
   private targetVariance: number; // Variance to retain (0.0-1.0)
   private maxDimensions: number;
@@ -121,26 +150,12 @@ export class EmbeddingCompressor {
       throw new Error('Empty embedding');
     }
 
-    // Find min and max for scaling
-    let min = Infinity;
-    let max = -Infinity;
-    for (const val of embedding) {
-      if (val < min) min = val;
-      if (val > max) max = val;
-    }
-
-    // Calculate scale and zero point
-    const qmin = -128;
-    const qmax = 127;
-    const scale = (max - min) / (qmax - qmin);
-    const zeroPoint = Math.round(qmin - min / scale);
-
-    // Quantize
-    const quantized = new Int8Array(embedding.length);
-    for (let i = 0; i < embedding.length; i++) {
-      const clamped = Math.max(qmin, Math.min(qmax, Math.round(embedding[i] / scale + zeroPoint)));
-      quantized[i] = clamped;
-    }
+    const { quantized, scale, zeroPoint } = affineQuantize(
+      embedding,
+      -128,
+      127,
+      new Int8Array(embedding.length)
+    );
 
     return {
       quantized,
