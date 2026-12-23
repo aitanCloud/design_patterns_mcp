@@ -7,7 +7,7 @@ import initSqlJs, { Database, Statement, SqlJsStatic } from 'sql.js';
 import path from 'path';
 import fs from 'fs';
 import { logger } from './logger.js';
-import { StatementPool, SqlValue } from './statement-pool.js';
+import { StatementPool, SqlValue, type SqlJsStatement } from './statement-pool.js';
 import { randomBytes } from 'crypto';
 import { toError } from '../utils/type-guards.js';
 
@@ -185,9 +185,16 @@ export class DatabaseManager {
   }
 
   /**
-   * Execute a SQL query with prepared statement optimization and caching
+   * Run `sql` on its pooled prepared statement: bind `params`, let `consume` step it, and reset
+   * it for reuse even when a step fails. The one path for execute, query and queryOne; a failure
+   * is logged with the SQL (`label`) and rethrown.
    */
-  execute(sql: string, params: readonly SqlValue[] = []): DatabaseResult {
+  private runPrepared<T>(
+    label: string,
+    sql: string,
+    params: readonly SqlValue[],
+    consume: (stmt: SqlJsStatement) => T
+  ): T {
     if (!this.db) {
       throw new Error('Database not initialized');
     }
@@ -195,101 +202,60 @@ export class DatabaseManager {
     const startTime = Date.now();
 
     try {
-      // Get or create prepared statement using Object Pool
       const stmt = this.statementPool.getOrCreate(sql, () => {
         if (!this.db) throw new Error('Database not initialized');
         return this.db.prepare(sql);
       });
 
-      stmt.run([...params]);
-      const executionTime = Date.now() - startTime;
+      let result: T;
+      try {
+        if (params.length > 0) {
+          stmt.bind([...params]);
+        }
+        result = consume(stmt);
+      } finally {
+        stmt.reset();
+      }
 
-      // Update query metrics
-      this.updateQueryMetrics(sql, executionTime);
-
-      // sql.js run() returns void, so we construct the result manually
-      return { changes: 0 };
+      this.updateQueryMetrics(sql, Date.now() - startTime);
+      return result;
     } catch (error) {
-      logger.error('database-manager', `Execute failed: ${sql}`, error as Error);
+      logger.error('database-manager', `${label} failed: ${sql}`, toError(error));
       throw error;
     }
+  }
+
+  /**
+   * Execute a SQL statement with prepared statement caching
+   */
+  execute(sql: string, params: readonly SqlValue[] = []): DatabaseResult {
+    return this.runPrepared('Execute', sql, params, stmt => {
+      stmt.step();
+      // sql.js reports no change count for a prepared statement
+      return { changes: 0 };
+    });
   }
 
   /**
    * Execute a SELECT query and return all rows with prepared statement caching
    */
   query<T>(sql: string, params: readonly SqlValue[] = []): T[] {
-    if (!this.db) {
-      throw new Error('Database not initialized');
-    }
-
-    const startTime = Date.now();
-
-    try {
-      // Get or create prepared statement using Object Pool
-      const stmt = this.statementPool.getOrCreate(sql, () => {
-        if (!this.db) throw new Error('Database not initialized');
-        return this.db.prepare(sql);
-      });
-
-      // Bind parameters if provided
-      if (params && params.length > 0) {
-        stmt.bind([...params]);
-      }
-
+    return this.runPrepared('Query', sql, params, stmt => {
       const results: T[] = [];
       while (stmt.step()) {
         results.push(stmt.getAsObject() as T);
       }
-
-      // Reset statement for reuse
-      stmt.reset();
-
-      const executionTime = Date.now() - startTime;
-      this.updateQueryMetrics(sql, executionTime);
-
       return results;
-    } catch (error) {
-      logger.error('database-manager', `Query failed: ${sql}`, toError(error));
-      throw error;
-    }
+    });
   }
 
   /**
    * Execute a SELECT query and return first row with prepared statement caching
    */
   queryOne<T>(sql: string, params: readonly SqlValue[] = []): T | null {
-    if (!this.db) {
-      throw new Error('Database not initialized');
-    }
-
-    const startTime = Date.now();
-
-    try {
-      // Get or create prepared statement using Object Pool
-      const stmt = this.statementPool.getOrCreate(sql, () => {
-        if (!this.db) throw new Error('Database not initialized');
-        return this.db.prepare(sql);
-      });
-
-      // Bind parameters if provided
-      if (params && params.length > 0) {
-        stmt.bind([...params]);
-      }
-
-      const result = stmt.step() ? (stmt.getAsObject() as T) : null;
-
-      // Reset statement for reuse
-      stmt.reset();
-
-      const executionTime = Date.now() - startTime;
-      this.updateQueryMetrics(sql, executionTime);
-
-      return result;
-    } catch (error) {
-      logger.error('database-manager', `Query failed: ${sql}`, toError(error));
-      throw error;
-    }
+    return this.runPrepared('Query', sql, params, stmt =>
+      stmt.step() ? (stmt.getAsObject() as T) : null
+    );
   }
 
   /**
