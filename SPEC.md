@@ -114,7 +114,7 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   relationship integrity checker. The checker had its own copy without the array layout, so
   it never matched a real catalog file and labelled every broken reference `Unknown`. A file
   it cannot read or parse, one whose JSON has no known layout, or a missing catalog directory,
-  is logged as a warning naming it (the seeder warns for an unknown layout too);
+  is logged as a warning naming it (the seeder reports it as a failure, BR-26);
   the labels degrade to `Unknown` and the check still runs. Pinned by
   `tests/unit/relationship-integrity-file-map.test.ts`.
 - **BR-17** Telemetry never keeps a process alive or leaks process listeners. A
@@ -224,8 +224,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   accepts is the pattern, its implementations included, on every file system. Seeding
   again leaves an existing pattern as it is, implementations included (it added a second copy of
   each implementation), so a corrected entry of a stored pattern needs a rebuilt database; a
-  malformed entry is checked before the stored pattern is looked up, so it is reported on every
-  run; the error names the bad field and does not quote the entry. At startup the server
+  malformed entry is still reported on every run, and the error names a field of the wrong type
+  without quoting the entry. `complexity` must be text and `createdAt`/`updatedAt`, when set,
+  dates; a definition refused for these contributes nothing, relationships included. At startup the server
   stops with the cause when a migration fails or the database holds no pattern after seeding;
   when seeding failed in part it logs an error and starts with what it has. Both results used to
   be ignored. Pinned by `tests/unit/seeder-failures.test.ts` and

@@ -255,7 +255,7 @@ export class PatternSeeder {
     return true;
   }
 
-  /** The pattern's column values, in `insertPattern` order. Throws on one it cannot store. */
+  /** The pattern's column values, in `insertPattern` order. Throws on a wrong type or date. */
   private patternRow(pattern: Pattern): PatternRow {
     const complexity: unknown = pattern.complexity;
     if (typeof complexity !== 'string') {
@@ -356,7 +356,8 @@ export class PatternSeeder {
         description = `Related to ${entry}`;
       } else if (isObject(entry)) {
         // New format: the entry is an object
-        this.assertFields(entry, ['type', 'description'], 'string');
+        const targets = ['targetPatternId', 'target_pattern_id', 'patternId', 'name'];
+        this.assertFields(entry, [...targets, 'type', 'description'], 'string');
         this.assertFields(entry, ['strength'], 'number');
         const relationship: RawRelationship = entry;
         targetPatternId =
