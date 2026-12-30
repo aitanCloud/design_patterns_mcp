@@ -13,7 +13,6 @@ import { resolvePatternsPath } from '../core/path-resolver.js';
 
 interface SeederConfig {
   patternsPath: string;
-  batchSize: number;
   skipExisting: boolean;
 }
 
@@ -38,6 +37,8 @@ interface RawImplementation {
 export class PatternSeeder {
   private db: DatabaseManager;
   private config: SeederConfig;
+  /** What the running seedAll() could not seed. */
+  private errors: string[] = [];
 
   constructor(db: DatabaseManager, config: SeederConfig) {
     this.db = db;
@@ -45,10 +46,12 @@ export class PatternSeeder {
   }
 
   /**
-   * Seed all pattern data
+   * Seed all pattern data. Never rejects. A catalog file, pattern, implementation or relationship
+   * that fails is logged and listed in `errors` (`success: false`) and the rest is still seeded
+   * (SPEC BR-26). A relationship whose target does not exist is a warning, not a failure.
    */
-  async seedAll(): Promise<SeederResult> {
-    const results: SeederResult[] = [];
+  seedAll(): Promise<SeederResult> {
+    this.errors = [];
     let totalPatterns = 0;
     let totalImplementations = 0;
     let totalRelationships = 0;
@@ -66,7 +69,8 @@ export class PatternSeeder {
       }> = [];
 
       for (const file of patternFiles) {
-        const loadedData = await this.loadPatternFile(file);
+        const loadedData = this.loadPatternFile(file);
+        if (loadedData === null) continue;
 
         const patternsList = extractPatternEntries(loadedData);
         if (!patternsList) {
@@ -169,21 +173,33 @@ export class PatternSeeder {
         }
       });
 
-      return {
-        success: true,
-        message: `Successfully seeded ${totalPatterns} patterns, ${totalImplementations} implementations, and ${totalRelationships} relationships`,
+      const success = this.errors.length === 0;
+      const counts = `${totalPatterns} patterns, ${totalImplementations} implementations, and ${totalRelationships} relationships`;
+      return Promise.resolve({
+        success,
+        message: success
+          ? `Successfully seeded ${counts}`
+          : `Seeded ${counts}, with ${this.errors.length} errors`,
+        errors: this.errors,
         totalPatterns,
         totalImplementations,
         totalRelationships,
-        fileResults: results,
-      };
+      });
     } catch (error) {
-      return {
+      this.recordFailure('Seeding failed', error);
+      return Promise.resolve({
         success: false,
-        message: `Seeding failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error: error instanceof Error ? error : new Error('Unknown error'),
-      };
+        message: `Seeding failed: ${toError(error).message}`,
+        errors: this.errors,
+      });
     }
+  }
+
+  /** Log a failure with its cause and keep it for the result's `errors`. */
+  private recordFailure(what: string, error: unknown): void {
+    const cause = toError(error);
+    logger.error('pattern-seeder', what, cause);
+    this.errors.push(`${what}: ${cause.message}`);
   }
 
   /**
@@ -202,140 +218,6 @@ export class PatternSeeder {
     }
 
     return true;
-  }
-
-  /**
-   * Seed patterns from a specific file
-   */
-  async seedFromFile(filePath: string): Promise<SeederResult> {
-    try {
-      const loadedData = await this.loadPatternFile(filePath);
-
-      const patternsList = extractPatternEntries(loadedData);
-      if (!patternsList) {
-        throw new Error('Invalid pattern file structure');
-      }
-
-      // Filter valid patterns
-      const patterns: Pattern[] = [];
-      for (const p of patternsList) {
-        if (this.isValidPattern(p)) {
-          patterns.push(p);
-        } else {
-          logger.warn('pattern-seeder', `Skipping invalid pattern in file ${filePath}`, {
-            patternData: String(p),
-          });
-        }
-      }
-
-      let patternsInserted = 0;
-      let implementationsInserted = 0;
-      let relationshipsInserted = 0;
-
-      // Process patterns in batches
-      for (let i = 0; i < patterns.length; i += this.config.batchSize) {
-        const batch = patterns.slice(i, i + this.config.batchSize);
-        const batchResult = this.seedBatch(batch);
-
-        patternsInserted += batchResult.patternsInserted;
-        implementationsInserted += batchResult.implementationsInserted;
-        relationshipsInserted += batchResult.relationshipsInserted;
-      }
-
-      const filename = path.basename(filePath);
-      return {
-        success: true,
-        message: `Seeded ${patternsInserted} patterns from ${filename}`,
-        patternsInserted,
-        implementationsInserted,
-        relationshipsInserted,
-        filename,
-      };
-    } catch (error) {
-      const filename = path.basename(filePath);
-      return {
-        success: false,
-        message: `Failed to seed from ${filename}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error: error instanceof Error ? error : new Error('Unknown error'),
-        filename,
-      };
-    }
-  }
-
-  /**
-   * Seed a batch of patterns
-   */
-  private seedBatch(patterns: Pattern[]): BatchResult {
-    let patternsInserted = 0;
-    let implementationsInserted = 0;
-    let relationshipsInserted = 0;
-
-    // Collect all relationships for deferred insertion
-    const allRelationships: Array<{ sourceId: string; relationship: string | RawRelationship }> =
-      [];
-
-    // First pass: Insert all patterns and collect relationships
-    this.db.transaction(() => {
-      for (const pattern of patterns) {
-        const patternInserted = this.insertPattern(pattern);
-        if (patternInserted) {
-          patternsInserted++;
-
-          // Collect relationships for later insertion
-          const relatedPatterns = pattern.relatedPatterns ?? pattern.related_patterns;
-          if (relatedPatterns) {
-            for (const rel of relatedPatterns) {
-              allRelationships.push({ sourceId: pattern.id, relationship: rel });
-            }
-          }
-        }
-      }
-    });
-
-    // Second pass: Insert implementations
-    this.db.transaction(() => {
-      for (const pattern of patterns) {
-        // Insert implementations
-        if (pattern.implementations) {
-          for (const impl of pattern.implementations) {
-            const implInserted = this.insertImplementation(pattern.id, impl);
-            if (implInserted) {
-              implementationsInserted++;
-            }
-          }
-        }
-      }
-    });
-
-    // Third pass: Insert relationships (after all patterns exist)
-    this.db.transaction(() => {
-      for (const { sourceId, relationship } of allRelationships) {
-        // Handle both string and object formats for relationships
-        if (typeof relationship === 'string') {
-          // String format: relationship is the target pattern name
-          const relInserted = this.insertRelationship(sourceId, relationship);
-          if (relInserted) {
-            relationshipsInserted++;
-          }
-        } else if (relationship && typeof relationship === 'object') {
-          // Object format: extract target pattern name
-          const targetPatternName =
-            relationship.patternId ?? relationship.targetPatternId ?? relationship.name;
-          if (targetPatternName) {
-            const relInserted = this.insertRelationship(sourceId, targetPatternName);
-            if (relInserted) {
-              relationshipsInserted++;
-            }
-          }
-        }
-      }
-    });
-
-    return {
-      patternsInserted,
-      implementationsInserted,
-      relationshipsInserted,
-    };
   }
 
   /**
@@ -378,7 +260,7 @@ export class PatternSeeder {
       this.db.execute(sql, params);
       return true;
     } catch (error) {
-      logger.error('pattern-seeder', `Failed to insert pattern ${pattern.id}`, toError(error));
+      this.recordFailure(`Failed to insert pattern ${pattern.id}`, error);
       return false;
     }
   }
@@ -409,11 +291,7 @@ export class PatternSeeder {
       this.db.execute(sql, params);
       return true;
     } catch (error) {
-      logger.error(
-        'pattern-seeder',
-        `Failed to insert implementation for pattern ${patternId}`,
-        toError(error)
-      );
+      this.recordFailure(`Failed to insert implementation for pattern ${patternId}`, error);
       return false;
     }
   }
@@ -531,197 +409,53 @@ export class PatternSeeder {
       this.db.execute(sql, params);
       return true;
     } catch (error) {
-      logger.error(
-        'pattern-seeder',
-        `Failed to insert relationship for pattern ${sourcePatternId}`,
-        toError(error)
-      );
+      this.recordFailure(`Failed to insert relationship for pattern ${sourcePatternId}`, error);
       return false;
     }
   }
 
   /**
-   * Get all pattern files
+   * The catalog's JSON files, by name: the first file to define an id wins (`skipExisting`), so
+   * the order must not depend on the file system. An unreadable directory throws.
    */
   private getPatternFiles(): string[] {
-    try {
-      const files = fs
-        .readdirSync(this.config.patternsPath)
-        .filter(file => file.endsWith('.json'))
-        .map(file => path.join(this.config.patternsPath, file));
-
-      return files;
-    } catch (error) {
-      logger.error('pattern-seeder', 'Failed to read pattern files', toError(error));
-      return [];
-    }
+    return fs
+      .readdirSync(this.config.patternsPath)
+      .filter(file => file.endsWith('.json'))
+      .sort()
+      .map(file => path.join(this.config.patternsPath, file));
   }
 
   /**
-   * Load pattern data from file
+   * The parsed file, or null when it cannot be read or parsed (recorded as a failure).
    */
-  private loadPatternFile(filePath: string): unknown {
+  private loadPatternFile(filePath: string): object | null {
     try {
-      const content = fs.readFileSync(filePath, 'utf8');
-      const parsed: unknown = JSON.parse(content);
-
-      // Basic validation that it's an object
+      const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
       if (!isObject(parsed)) {
-        throw new Error(
-          `Invalid JSON structure in ${filePath}: expected object, got ${typeof parsed}`
-        );
+        throw new Error(`expected an object or array, got ${typeof parsed}`);
       }
-
       return parsed;
     } catch (error) {
-      logger.error('pattern-seeder', `Failed to load pattern file ${filePath}`, toError(error));
-      throw error;
+      this.recordFailure(`Failed to load pattern file ${filePath}`, error);
+      return null;
     }
-  }
-
-  /**
-   * Clear all pattern data
-   */
-  clearAll(): void {
-    this.db.transaction(() => {
-      this.db.execute('DELETE FROM pattern_relationships');
-      this.db.execute('DELETE FROM pattern_implementations');
-      this.db.execute('DELETE FROM patterns');
-    });
-
-    logger.info('pattern-seeder', 'All pattern data cleared');
-  }
-
-  /**
-   * Get seeding statistics
-   */
-  getStats(): SeederStats {
-    const patternCount = this.db.queryOne<{ count: number }>(
-      'SELECT COUNT(*) as count FROM patterns'
-    );
-    const implementationCount = this.db.queryOne<{ count: number }>(
-      'SELECT COUNT(*) as count FROM pattern_implementations'
-    );
-    const relationshipCount = this.db.queryOne<{ count: number }>(
-      'SELECT COUNT(*) as count FROM pattern_relationships'
-    );
-
-    const categoryStats = this.db.query<{ category: string; count: number }>(
-      'SELECT category, COUNT(*) as count FROM patterns GROUP BY category ORDER BY count DESC'
-    );
-
-    const languageStats = this.db.query<{ language: string; count: number }>(
-      'SELECT language, COUNT(*) as count FROM pattern_implementations GROUP BY language ORDER BY count DESC'
-    );
-
-    return {
-      totalPatterns: patternCount?.count ?? 0,
-      totalImplementations: implementationCount?.count ?? 0,
-      totalRelationships: relationshipCount?.count ?? 0,
-      patternsByCategory: categoryStats,
-      implementationsByLanguage: languageStats,
-    };
-  }
-
-  /**
-   * Validate seeded data
-   */
-  validate(): ValidationResult {
-    const errors: string[] = [];
-
-    try {
-      // Check for patterns without implementations
-      const patternsWithoutImpl = this.db.query<{ id: string; name: string }>(
-        `SELECT p.id, p.name FROM patterns p
-         LEFT JOIN pattern_implementations pi ON p.id = pi.pattern_id
-         WHERE pi.id IS NULL`
-      );
-
-      if (patternsWithoutImpl.length > 0) {
-        errors.push(`${patternsWithoutImpl.length} patterns have no implementations`);
-      }
-
-      // Check for orphaned implementations
-      const orphanedImpl = this.db.query<{ id: string; pattern_id: string }>(
-        `SELECT pi.id, pi.pattern_id FROM pattern_implementations pi
-         LEFT JOIN patterns p ON pi.pattern_id = p.id
-         WHERE p.id IS NULL`
-      );
-
-      if (orphanedImpl.length > 0) {
-        errors.push(`${orphanedImpl.length} implementations reference non-existent patterns`);
-      }
-
-      // Check for self-referencing relationships
-      const selfRefs = this.db.query<{ id: string }>(
-        `SELECT id FROM pattern_relationships
-         WHERE source_pattern_id = target_pattern_id`
-      );
-
-      if (selfRefs.length > 0) {
-        errors.push(`${selfRefs.length} relationships are self-referencing`);
-      }
-
-      // Check for invalid relationship types
-      const invalidTypes = this.db.query<{ type: string; count: number }>(
-        `SELECT type, COUNT(*) as count FROM pattern_relationships
-         WHERE type NOT IN ('similar', 'alternative', 'complementary', 'conflicting',
-                           'evolves-to', 'specializes', 'generalizes', 'requires',
-                           'extends', 'replaces', 'combines-with', 'contrasts-with')
-         GROUP BY type`
-      );
-
-      if (invalidTypes.length > 0) {
-        errors.push(`${invalidTypes.length} relationships have invalid types`);
-      }
-    } catch (error) {
-      errors.push(`Validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-
-    return {
-      valid: errors.length === 0,
-      errors,
-    };
   }
 }
 
-interface SeederResult {
+export interface SeederResult {
+  /** False when anything in the catalog could not be read or stored; `errors` says what. */
   success: boolean;
   message: string;
-  patternsInserted?: number;
-  implementationsInserted?: number;
-  relationshipsInserted?: number;
-  filename?: string;
-  error?: Error;
-  fileResults?: SeederResult[];
+  errors: string[];
   totalPatterns?: number;
   totalImplementations?: number;
   totalRelationships?: number;
 }
 
-interface BatchResult {
-  patternsInserted: number;
-  implementationsInserted: number;
-  relationshipsInserted: number;
-}
-
-interface SeederStats {
-  totalPatterns: number;
-  totalImplementations: number;
-  totalRelationships: number;
-  patternsByCategory: Array<{ category: string; count: number }>;
-  implementationsByLanguage: Array<{ language: string; count: number }>;
-}
-
-interface ValidationResult {
-  valid: boolean;
-  errors: string[];
-}
-
 // Default seeder configuration
 const DEFAULT_SEEDER_CONFIG: SeederConfig = {
   patternsPath: resolvePatternsPath(import.meta.url),
-  batchSize: 10,
   skipExisting: true,
 };
 

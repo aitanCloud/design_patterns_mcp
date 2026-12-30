@@ -21,7 +21,6 @@ export class SeedCommand extends BaseCLICommand {
     // Configuration for seeding
     const seederConfig = {
       patternsPath: resolvePatternsPath(import.meta.url),
-      batchSize: 50,
       skipExisting: true,
     };
 
@@ -31,10 +30,11 @@ export class SeedCommand extends BaseCLICommand {
 
     // Seed all patterns and relationships
     const result = await patternSeeder.seedAll();
-    logger.info(
-      'seed',
-      `Seeded ${result.totalPatterns} patterns, ${result.totalImplementations} implementations, and ${result.totalRelationships} relationships`
-    );
+    // What did seed is kept and saved; the command still fails so the gap is seen (SPEC BR-27).
+    if (!result.success) {
+      throw new Error(`${result.message}: ${result.errors.join('; ')}`);
+    }
+    logger.info('seed', result.message);
 
     // Log seeding results
     logger.info('seed', 'Database Statistics:');

@@ -22,7 +22,6 @@ function resolveClientKey(): string {
 
 interface RateLimitConfig {
   maxRequestsPerMinute: number;
-  maxRequestsPerHour: number;
   maxConcurrentRequests: number;
   burstLimit: number;
 }
@@ -40,13 +39,10 @@ interface RateLimitConfig {
  *   back-to-back queries (search 4 patterns in one tool call, for
  *   example) without artificial 429s.
  *
- * Operators can override these per deployment via container.ts or env vars.
- * Lower overrides should only be applied when DoS hardening is the
- * primary concern over user experience.
+ * `maxConcurrentRequests` follows MAX_CONCURRENT_REQUESTS; the server passes the others.
  */
 export const DEFAULT_RATE_LIMIT_CONFIG: RateLimitConfig = {
   maxRequestsPerMinute: 60,
-  maxRequestsPerHour: 1000,
   maxConcurrentRequests: 50,
   burstLimit: 20,
 };
@@ -57,30 +53,31 @@ interface RateLimitState {
   concurrentRequests: number;
 }
 
+/** How often a call sweeps out idle buckets. */
+const SWEEP_INTERVAL_MS = 60_000;
+
+/** Token buckets by key (SPEC BR-24). */
 export class RateLimiter {
-  private static instance: RateLimiter;
   private limits: Map<string, RateLimitState> = new Map();
   private config: RateLimitConfig;
+  private lastSweep = Date.now();
 
   constructor(config: RateLimitConfig) {
     this.config = config;
   }
 
-  /**
-   * Get singleton instance
-   */
-  static getInstance(config?: RateLimitConfig): RateLimiter {
-    if (!RateLimiter.instance) {
-      RateLimiter.instance = new RateLimiter(config ?? DEFAULT_RATE_LIMIT_CONFIG);
-    }
-    return RateLimiter.instance;
+  /** Number of buckets held in memory. */
+  get trackedKeys(): number {
+    return this.limits.size;
   }
 
   /**
-   * Check if a request is allowed for the given key
+   * Take a token and a concurrency slot for `key`, or throw. Only a call that returned holds a
+   * slot, so only that call may be paired with `completeRequest`.
    */
   checkLimit(key: string): void {
     const now = Date.now();
+    if (now - this.lastSweep >= SWEEP_INTERVAL_MS) this.dropIdleBuckets(now);
     const state = this.getOrCreateState(key);
 
     // Refill tokens based on time passed
@@ -95,7 +92,7 @@ export class RateLimiter {
     }
 
     // Check token availability
-    if (state.tokens <= 0) {
+    if (state.tokens < 1) {
       const resetTime = this.getResetTime(state, now);
       throw new McpError(
         ErrorCode.InternalError,
@@ -145,15 +142,14 @@ export class RateLimiter {
   }
 
   /**
-   * Clean up old entries to prevent memory leaks
+   * Forget buckets that are idle and full again: a new bucket starts full, so nothing is lost.
+   * Keys come from the client (HTTP headers, tool names); without this the map only grew.
    */
-  cleanup(maxAge: number = 3600000): void {
-    // 1 hour default
-    const now = Date.now();
-    const cutoff = now - maxAge;
-
-    for (const [key, state] of this.limits.entries()) {
-      if (state.lastRefill < cutoff && state.concurrentRequests === 0) {
+  private dropIdleBuckets(now: number): void {
+    this.lastSweep = now;
+    for (const [key, state] of this.limits) {
+      this.refillTokens(state, now);
+      if (state.concurrentRequests === 0 && state.tokens >= this.config.burstLimit) {
         this.limits.delete(key);
       }
     }
@@ -187,72 +183,39 @@ export class RateLimiter {
     state.lastRefill = now;
   }
 
-  private getResetTime(state: RateLimitState, _now: number): number {
-    // Calculate when next token will be available
-    const tokensNeeded = 1;
-    const timeForToken = (tokensNeeded / (this.config.maxRequestsPerMinute / 60)) * 60000;
-    return state.lastRefill + timeForToken;
+  /** When the bucket holds a whole token (`now` if it already does). */
+  private getResetTime(state: RateLimitState, now: number): number {
+    const msPerToken = 60_000 / this.config.maxRequestsPerMinute;
+    return now + Math.max(0, 1 - state.tokens) * msPerToken;
   }
 }
 
 /**
- * Middleware function for rate limiting MCP tool calls
- */
-function withRateLimit<T extends unknown[], R>(
-  fn: (...args: T) => Promise<R>,
-  keyFn: (...args: T) => string,
-  rateLimiter?: RateLimiter
-): (...args: T) => Promise<R> {
-  const limiter = rateLimiter ?? RateLimiter.getInstance();
-
-  return async (...args: T): Promise<R> => {
-    const key = keyFn(...args);
-
-    try {
-      limiter.checkLimit(key);
-      const result = await fn(...args);
-      return result;
-    } finally {
-      limiter.completeRequest(key);
-    }
-  };
-}
-
-/**
- * Rate limiting for MCP server tool calls
+ * Rate limiting for MCP server tool calls, per client and tool.
  */
 export class MCPRateLimiter {
   private limiter: RateLimiter;
 
-  constructor(config?: RateLimitConfig) {
-    this.limiter = RateLimiter.getInstance(config);
+  constructor(config: RateLimitConfig = DEFAULT_RATE_LIMIT_CONFIG) {
+    this.limiter = new RateLimiter(config);
   }
 
   /**
-   * Wrap a tool handler with rate limiting
+   * Wrap a tool handler with rate limiting. A refused call never reaches `completeRequest`: it
+   * holds no slot, and releasing one would free the slot of a call still running.
    */
   wrapToolHandler<T extends unknown[], R>(
     handler: (...args: T) => Promise<R>,
     toolName: string
   ): (...args: T) => Promise<R> {
-    return withRateLimit(
-      handler,
-      () => `client:${resolveClientKey()}:tool:${toolName}`,
-      this.limiter
-    );
-  }
-
-  /**
-   * Get rate limit status
-   */
-  getStatus(toolName: string) {
-    return this.limiter.getStatus(`tool:${toolName}`);
-  }
-
-  /**
-   * Clean up old rate limit entries
-   */
-  cleanup() {
-    this.limiter.cleanup();
+    return async (...args: T): Promise<R> => {
+      const key = `client:${resolveClientKey()}:tool:${toolName}`;
+      this.limiter.checkLimit(key);
+      try {
+        return await handler(...args);
+      } finally {
+        this.limiter.completeRequest(key);
+      }
+    };
   }
 }

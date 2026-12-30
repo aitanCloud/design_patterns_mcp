@@ -23,7 +23,6 @@ export interface MigrationOptions {
   maxRetries?: number;
   retryDelay?: number;
   dryRun?: boolean;
-  forceChecksumUpdate?: boolean;
   skipFailedMigrations?: boolean;
 }
 
@@ -65,18 +64,6 @@ export interface MigrationHealthStatus {
   healthy: boolean;
   lastExecuted: MigrationRecord | null;
   issues: string[];
-}
-
-export interface ChecksumResolutionOptions {
-  forceUpdate?: boolean;
-  skipValidation?: boolean;
-}
-
-export interface ResolutionResult {
-  success: boolean;
-  message: string;
-  expectedChecksum?: string;
-  actualChecksum?: string;
 }
 
 export interface DryRunMigrationResult {

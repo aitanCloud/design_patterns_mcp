@@ -131,4 +131,19 @@ describe('MCP server HTTP mode under bun (SPEC BR-23, BR-11)', () => {
     const wrong = await fetch(`${base}/health`, { headers: { authorization: 'Bearer nope' } });
     expect(wrong.status).toBe(401);
   });
+
+  // Last: it stops the server the cases above use.
+  it('SIGTERM stops listening, saves the database and exits 0 within the drain limit (BR-18)', async () => {
+    // fetch keeps this connection open and idle, as real clients do.
+    const kept = await fetch(`${base}/mcp`, rpc(8, 'tools/list'));
+    await kept.text();
+    const exited = new Promise<number | null>(resolve => child.once('exit', resolve));
+    const startedAt = Date.now();
+    child.kill('SIGTERM');
+
+    expect(await exited, stderr).toBe(0);
+    expect(Date.now() - startedAt).toBeLessThan(3000);
+    expect(stderr).not.toMatch(/ERROR|still running/);
+    await expect(fetch(`${base}/health`)).rejects.toThrow();
+  }, 30000);
 });

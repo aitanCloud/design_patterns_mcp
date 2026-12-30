@@ -307,7 +307,6 @@ export function configureContainer(config: MCPServerConfig): SimpleContainer {
 
     return new PatternSeeder(db, {
       patternsPath,
-      batchSize: 100,
       skipExisting: true,
     });
   });
@@ -316,7 +315,6 @@ export function configureContainer(config: MCPServerConfig): SimpleContainer {
   container.registerSingleton(TOKENS.RATE_LIMITER, () => {
     return new MCPRateLimiter({
       maxRequestsPerMinute: 60,
-      maxRequestsPerHour: 1000,
       maxConcurrentRequests: config.maxConcurrentRequests,
       burstLimit: 20,
     });

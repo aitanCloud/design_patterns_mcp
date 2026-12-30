@@ -9,6 +9,7 @@ import {
 } from '../../services/database-manager.js';
 import { logger } from '../../services/logger.js';
 import { resolveDatabasePathFromEnv } from '../../core/path-resolver.js';
+import { toError } from '../../utils/type-guards.js';
 import type { CLICommand, DBConfig } from './cli-command.js';
 
 export abstract class BaseCLICommand implements CLICommand {
@@ -64,36 +65,33 @@ export abstract class BaseCLICommand implements CLICommand {
     logger.info(this.name, `Starting ${this.name} command`);
 
     const dbConfig = this.getDbConfig();
-    let openedDb = false;
 
     try {
-      // Initialize database if required
-      if (dbConfig) {
-        await initializeDatabaseManager(dbConfig);
-        openedDb = true;
+      if (dbConfig) await initializeDatabaseManager(dbConfig);
+      try {
+        await this.preExecute(args);
+        await this.run(args);
+        await this.postExecute(args);
+      } catch (error) {
+        // Keep the command's own error: a failing close here is logged, not thrown over it.
+        await this.closeDatabase(dbConfig).catch((closeError: unknown) => {
+          logger.warn(this.name, 'Error closing database connection', toError(closeError));
+        });
+        throw error;
       }
-
-      // Execute command lifecycle
-      await this.preExecute(args);
-      await this.run(args);
-      await this.postExecute(args);
-
+      // Closing writes the database file (SPEC BR-6), so the command has succeeded only after it.
+      await this.closeDatabase(dbConfig);
       logger.info(this.name, `✅ ${this.name} completed successfully`);
     } catch (error) {
-      logger.error(this.name, `${this.name} failed`, error as Error);
-
-      // Re-throw for testing compatibility, scripts should catch and exit
+      logger.error(this.name, `${this.name} failed`, toError(error));
+      // Re-throw: the bin prints it and exits 1 (SPEC BR-27)
       throw error;
-    } finally {
-      // Clean up database connection if we opened it
-      if (openedDb) {
-        try {
-          await closeDatabaseManager();
-          logger.debug(this.name, 'Database connection closed');
-        } catch (closeError) {
-          logger.warn(this.name, 'Error closing database connection', closeError as Error);
-        }
-      }
     }
+  }
+
+  private async closeDatabase(dbConfig: DBConfig | undefined): Promise<void> {
+    if (!dbConfig) return;
+    await closeDatabaseManager();
+    logger.debug(this.name, 'Database connection closed');
   }
 }

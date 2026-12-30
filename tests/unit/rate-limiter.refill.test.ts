@@ -23,7 +23,6 @@ describe('RateLimiter — fractional refill (BUG-002)', () => {
     vi.setSystemTime(new Date('2026-08-01T00:00:00.000Z'));
     limiter = new RateLimiter({
       maxRequestsPerMinute: 60,
-      maxRequestsPerHour: 1000,
       maxConcurrentRequests: 100,
       burstLimit: 1,
     });
@@ -53,7 +52,6 @@ describe('RateLimiter — fractional refill (BUG-002)', () => {
     // Use a higher burst limit so the refill window is observable.
     const localLimiter = new RateLimiter({
       maxRequestsPerMinute: 60,
-      maxRequestsPerHour: 1000,
       maxConcurrentRequests: 200,
       burstLimit: 50,
     });

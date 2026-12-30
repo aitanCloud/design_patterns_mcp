@@ -20,7 +20,7 @@ import { DatabaseManager } from './services/database-manager.js';
 import { VectorOperationsService } from './services/vector-operations.js';
 import { SemanticSearchService } from './services/semantic-search.js';
 import { LLMBridgeService } from './services/llm-bridge.js';
-import { MigrationManager } from './services/migrations.js';
+import { MigrationManager, migrationFailure } from './services/migrations.js';
 import { PatternSeeder } from './services/pattern-seeder.js';
 import { logger } from './services/logger.js';
 import { MCPRateLimiter } from './utils/rate-limiter.js';
@@ -37,7 +37,7 @@ import {
   runSearchPatternsTool,
 } from './mcp/tool-handlers.js';
 import { formatHealthReportText } from './mcp/health-formatter.js';
-import { startHttpServer } from './mcp/http-transport.js';
+import { startHttpServer, type HttpServerHandle } from './mcp/http-transport.js';
 import type { PatternRow, PatternImplementation, CountResult } from './mcp/types.js';
 import { isMainModule, resolvePatternsPath } from './core/path-resolver.js';
 import { HealthCheckService } from './health/health-check-service.js';
@@ -68,6 +68,7 @@ class DesignPatternsMCPServer {
   private rateLimiter: MCPRateLimiter;
   private logger: Logger;
   private healthCheckService?: HealthCheckService;
+  private httpServer?: HttpServerHandle;
 
   constructor(
     configBuilder: MCPServerConfigBuilder | MCPServerConfig,
@@ -173,14 +174,12 @@ class DesignPatternsMCPServer {
       this.migrationManager = new MigrationManager(this.db);
       this.patternSeeder = new PatternSeeder(this.db, {
         patternsPath,
-        batchSize: 100,
         skipExisting: true,
       });
 
       // Initialize rate limiter
       this.rateLimiter = new MCPRateLimiter({
         maxRequestsPerMinute: 60,
-        maxRequestsPerHour: 1000,
         maxConcurrentRequests: this.config.maxConcurrentRequests,
         burstLimit: 20,
       });
@@ -373,6 +372,7 @@ class DesignPatternsMCPServer {
   }
 
   private async handleGetHealthStatus(args: unknown): Promise<CallToolResult> {
+    const validatedArgs = InputValidator.validateGetHealthStatusArgs(args);
     try {
       if (!this.healthCheckService) {
         return {
@@ -385,10 +385,16 @@ class DesignPatternsMCPServer {
         };
       }
 
-      const validatedArgs = InputValidator.validateGetHealthStatusArgs(args);
-
       let report;
       if (validatedArgs.checkName) {
+        const registry = this.healthCheckService.getRegistry();
+        if (!registry.get(validatedArgs.checkName)) {
+          const known = registry.getAll().map(check => check.name);
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Unknown checkName "${validatedArgs.checkName}". Available: ${known.join(', ')}`
+          );
+        }
         // Get specific health check
         const result = await this.healthCheckService.check(validatedArgs.checkName);
         report = {
@@ -421,10 +427,8 @@ class DesignPatternsMCPServer {
         ],
       };
     } catch (error) {
-      throw new McpError(
-        ErrorCode.InternalError,
-        `Health check failed: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
+      if (error instanceof McpError) throw error;
+      throw new McpError(ErrorCode.InternalError, `Health check failed: ${toError(error).message}`);
     }
   }
 
@@ -478,8 +482,7 @@ class DesignPatternsMCPServer {
       status: 'running',
       database: {
         path: this.config.databasePath,
-        patternCount:
-          this.db.queryOne<CountResult>('SELECT COUNT(*) as count FROM patterns')?.count ?? 0,
+        patternCount: this.countPatterns(),
       },
       features: {
         semanticSearch: true,
@@ -512,8 +515,9 @@ class DesignPatternsMCPServer {
 
       await this.db.initialize();
       this.migrationManager.initialize();
-      await this.migrationManager.migrate();
-      await this.patternSeeder.seedAll();
+      const migration = await this.migrationManager.migrate();
+      if (!migration.success) throw migrationFailure(migration);
+      await this.seedPatterns();
 
       // LLMBridge doesn't require initialization
       if (this.llmBridge) {
@@ -527,14 +531,32 @@ class DesignPatternsMCPServer {
     }
   }
 
+  /**
+   * Seed missing patterns. Seeding that failed in part is logged and the server starts with what
+   * it has; with no pattern at all it could answer nothing, so startup fails (SPEC BR-26).
+   */
+  private async seedPatterns(): Promise<void> {
+    const seeding = await this.patternSeeder.seedAll();
+    if (seeding.success) return;
+    const failure = new Error(seeding.errors.join('; '));
+    if (this.countPatterns() === 0) {
+      throw new Error(`No patterns to serve. ${seeding.message}`, { cause: failure });
+    }
+    this.logger.error('mcp-server', `Starting without some patterns. ${seeding.message}`, failure);
+  }
+
+  private countPatterns(): number {
+    return this.db.queryOne<CountResult>('SELECT COUNT(*) as count FROM patterns')?.count ?? 0;
+  }
+
   async start(): Promise<void> {
     const transport = new StdioServerTransport();
     await this.server.connect(transport);
     this.logger.info('mcp-server', 'Server started and listening on stdio');
   }
 
-  startHttp(): Promise<void> {
-    return startHttpServer({
+  async startHttp(): Promise<void> {
+    this.httpServer = await startHttpServer({
       config: this.config,
       createMcpServer: () => this.createProtocolServer(),
       healthService: this.healthCheckService,
@@ -543,15 +565,29 @@ class DesignPatternsMCPServer {
     });
   }
 
+  /**
+   * Stop taking requests, then close (and write back) the database they use. A step that fails is
+   * logged and the next ones still run, so the database is always closed; the first error is
+   * rethrown at the end (SPEC BR-18).
+   */
   async stop(): Promise<void> {
-    try {
-      await this.db.close();
-      await this.server.close();
-      this.logger.info('mcp-server', 'Server stopped');
-    } catch (error) {
-      this.logger.error('mcp-server', 'Error stopping server', toError(error));
-      throw error;
+    const steps: Array<[string, () => Promise<void> | undefined]> = [
+      ['HTTP server', () => this.httpServer?.stop()],
+      ['MCP server', () => this.server.close()],
+      ['database', () => this.db.close()],
+    ];
+    const failures: Error[] = [];
+    for (const [name, close] of steps) {
+      try {
+        await close();
+      } catch (error) {
+        const failure = toError(error);
+        this.logger.error('mcp-server', `Error stopping the ${name}`, failure);
+        failures.push(failure);
+      }
     }
+    if (failures.length > 0) throw failures[0];
+    this.logger.info('mcp-server', 'Server stopped');
   }
 }
 

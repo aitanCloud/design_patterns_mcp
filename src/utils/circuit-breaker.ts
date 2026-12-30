@@ -4,17 +4,17 @@
  */
 
 export enum CircuitBreakerState {
-  CLOSED = 'closed',     // Normal operation, requests pass through
-  OPEN = 'open',         // Service unavailable, requests fail fast
-  HALF_OPEN = 'half_open' // Testing if service recovered
+  CLOSED = 'closed', // Normal operation, requests pass through
+  OPEN = 'open', // Service unavailable, requests fail fast
+  HALF_OPEN = 'half_open', // Testing if service recovered
 }
 
 export interface CircuitBreakerConfig {
-  failureThreshold: number;      // Number of failures before opening
-  recoveryTimeout: number;       // Time in ms before attempting recovery
-  monitoringPeriod: number;      // Time window in ms for failure counting
-  successThreshold: number;      // Number of successes needed in half-open state
-  name: string;                  // Circuit breaker identifier
+  failureThreshold: number; // Number of failures before opening
+  recoveryTimeout: number; // Time in ms before attempting recovery
+  monitoringPeriod: number; // Time window in ms for failure counting
+  successThreshold: number; // Number of successes needed in half-open state
+  name: string; // Circuit breaker identifier
 }
 
 export interface CircuitBreakerStats {
@@ -74,6 +74,8 @@ export class CircuitBreaker {
       }
       // Time to attempt recovery
       this.state = CircuitBreakerState.HALF_OPEN;
+      // The recovery counts its own successes, not the healthy traffic before it (SPEC BR-28).
+      this.successCount = 0;
     }
 
     try {
@@ -131,7 +133,7 @@ export class CircuitBreaker {
   private reset(): void {
     this.state = CircuitBreakerState.CLOSED;
     this.failureCount = 0;
-    // Keep successCount for stats purposes - don't reset to 0
+    // successCount is kept for the stats; the next recovery starts its own count
     this.nextAttemptTime = 0;
   }
 
@@ -170,8 +172,10 @@ export class CircuitBreaker {
    * Check if circuit breaker can accept requests
    */
   canExecute(): boolean {
-    return this.state === CircuitBreakerState.CLOSED ||
-           (this.state === CircuitBreakerState.HALF_OPEN) ||
-           (this.state === CircuitBreakerState.OPEN && Date.now() >= this.nextAttemptTime);
+    return (
+      this.state === CircuitBreakerState.CLOSED ||
+      this.state === CircuitBreakerState.HALF_OPEN ||
+      (this.state === CircuitBreakerState.OPEN && Date.now() >= this.nextAttemptTime)
+    );
   }
 }

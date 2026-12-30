@@ -295,7 +295,6 @@ describe('Database Migration', () => {
       maxRetries: 3,
       retryDelay: 100,
       dryRun: false,
-      forceChecksumUpdate: false,
       skipFailedMigrations: false,
     };
 

@@ -69,7 +69,6 @@ src/
 ├── adapters/              # External service adapters (LLM, embeddings)
 ├── cli/                   # CLI commands (migrate, seed, embeddings, setup-relationships)
 ├── core/                  # DI Container, configuration builder
-├── db/                    # Database migrations
 ├── events/                # Event bus system
 ├── handlers/              # MCP request handlers (hybrid search, recommendations)
 ├── health/                # Health check services

@@ -110,7 +110,6 @@ describe('Cloud-Native Patterns', () => {
     // Seed patterns for testing
     const seeder = createPatternSeeder(dbManager, {
       patternsPath: path.resolve(__dirname, '../../data/patterns'),
-      batchSize: 10,
       skipExisting: false,
     });
 
@@ -149,10 +148,10 @@ describe('Cloud-Native Patterns', () => {
   });
 
   it('should recommend Bulkhead Pattern for resource isolation', () => {
-    const bulkhead = dbManager.queryOne<CloudPatternResult>('SELECT * FROM patterns WHERE name = ? AND category = ?', [
-      'Bulkhead Pattern',
-      'Cloud-Native',
-    ]);
+    const bulkhead = dbManager.queryOne<CloudPatternResult>(
+      'SELECT * FROM patterns WHERE name = ? AND category = ?',
+      ['Bulkhead Pattern', 'Cloud-Native']
+    );
 
     expect(bulkhead).toBeTruthy();
     expect(bulkhead?.name).toBe('Bulkhead Pattern');
@@ -160,10 +159,10 @@ describe('Cloud-Native Patterns', () => {
   });
 
   it('should recommend Timeout Pattern for resource protection', () => {
-    const timeout = dbManager.queryOne<CloudPatternResult>('SELECT * FROM patterns WHERE name = ? AND category = ?', [
-      'Timeout Pattern',
-      'Cloud-Native',
-    ]);
+    const timeout = dbManager.queryOne<CloudPatternResult>(
+      'SELECT * FROM patterns WHERE name = ? AND category = ?',
+      ['Timeout Pattern', 'Cloud-Native']
+    );
 
     expect(timeout).toBeTruthy();
     expect(timeout?.name).toBe('Timeout Pattern');
@@ -171,9 +170,10 @@ describe('Cloud-Native Patterns', () => {
   });
 
   it('should include Kubernetes patterns', () => {
-    const cloudPatterns = dbManager.query<CloudPatternResult>('SELECT * FROM patterns WHERE category = ?', [
-      'Cloud-Native',
-    ]);
+    const cloudPatterns = dbManager.query<CloudPatternResult>(
+      'SELECT * FROM patterns WHERE category = ?',
+      ['Cloud-Native']
+    );
 
     expect(cloudPatterns.length).toBeGreaterThan(5);
   });

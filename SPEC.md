@@ -141,7 +141,12 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   value means the default) the handler logs an error naming the trigger and exits 1, so a hung
   database close or transport close cannot keep the process alive. A trigger that arrives while
   a shutdown runs is logged as a warning and does not run `stop` again. Pinned by
-  `tests/unit/server-entrypoint.test.ts`.
+  `tests/unit/server-entrypoint.test.ts`. `stop` first stops the HTTP listener (running requests
+  get 3 s to finish, then their connections are closed and that is logged), then the MCP server,
+  then the database; a step that fails is logged and the next ones still run, so the database is
+  always closed and written back, and the first error is rethrown. Before, the HTTP listener was
+  never stopped: requests kept arriving on a closed database. Pinned by
+  `tests/unit/server-lifecycle-failures.test.ts` and `tests/e2e/mcp-server-http.test.ts`.
 - **BR-19** Every log line at or above the level is written to stderr when it is logged, in
   order. Both global loggers (`logger` in `src/services/logger.ts`, `structuredLogger` in
   `src/utils/logger.ts`) take their level from `LOG_LEVEL`, and the container's logger from the
@@ -192,6 +197,38 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   the cause and answers `{"error":"Internal server error"}` (500). Pinned by
   `tests/unit/http-transport-requests.test.ts` and, under bun with BR-11's token checks,
   `tests/e2e/mcp-server-http.test.ts`.
+- **BR-24** Tool calls are limited per client key and tool (`src/utils/rate-limiter.ts`): a token
+  bucket of 20 refilled at 60 per minute, and at most `MAX_CONCURRENT_REQUESTS` running at once. A
+  call needs a whole token. A refused call holds no slot; it used to release one that belonged to a
+  running call, so the concurrency limit gave way after one refusal. The refusal names the real
+  wait ("Try again in 1 seconds"; it said 60). A bucket that is idle and full again is dropped, at
+  most once a minute; client keys come from HTTP headers and the map only grew. The configured
+  "per hour" limit was never enforced and is removed. Pinned by
+  `tests/unit/rate-limiter-slots.test.ts`.
+- **BR-25** A migration that fails costs no existing data. The rollback of a failed DDL migration
+  drops only the tables and indexes that did not exist before it ran; the migrations re-declare
+  tables `IF NOT EXISTS`, and the rollback used to drop those too, with their rows. Every
+  statement of the DOWN section and of the tracking-table SQL runs (only the first did, so
+  `rollback` left tables behind and `idx_migrations_executed_at` was never created). A migration
+  file that cannot be read fails `migrate()` before anything runs; it used to be left out. Pinned
+  by `tests/unit/migration-failures.test.ts`.
+- **BR-26** Seeding survives a bad catalog entry and reports it. `seedAll` never rejects: a file,
+  pattern, implementation or relationship that fails is logged and listed in `errors` with
+  `success: false`, and the rest is seeded (one unparseable file used to lose the whole catalog).
+  Files are read in name order, so the first definition of a duplicated id wins on every file
+  system. At startup the server stops with the cause when a migration fails, or when seeding
+  failed and the database holds no pattern; when seeding failed in part it logs an error and
+  starts with what it has. Both results used to be ignored. Pinned by
+  `tests/unit/seeder-failures.test.ts` and `tests/unit/server-lifecycle-failures.test.ts`.
+- **BR-27** A CLI bin exits 0 only when its work succeeded and was saved. A failed migration, a
+  catalog entry that did not seed (the rest is kept), or a database file that could not be written
+  back makes it exit 1 with the cause; each of these used to exit 0. `integrity-check` opens only
+  an existing database (BR-5), exits 1 when a reference is broken or remains broken after `--fix`,
+  and with `--json` prints one JSON document on stdout and nothing else (nothing at all when
+  `--schema` fails first; that report goes to stderr). Pinned by `tests/unit/cli-failures.test.ts`.
+- **BR-28** The embedding circuit breaker closes after `successThreshold` successes counted from
+  the start of that recovery; successes from before the outage no longer count. Pinned by
+  `tests/unit/circuit-breaker.test.ts`.
 
 ## 5. Functional requirements
 
@@ -211,7 +248,9 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   embeddings, vector ops, LLM bridge) with an HTTP status mapped from the overall state. Each
   check runs under its own timeout, its timer is cleared when it settles, and its duration is
   reported; a check that times out is reported unhealthy, not left pending. Accept:
-  `tests/unit/health-check-service-timeouts.test.ts`.
+  `tests/unit/health-check-service-timeouts.test.ts`. A bad `checkName` or `tags` value, or a
+  `checkName` no check has, is the caller's error naming it (BR-2), not an InternalError. Accept:
+  `tests/unit/server-lifecycle-failures.test.ts`.
   The database check times one `COUNT(*)` on each core table (`patterns`,
   `pattern_relationships`, `pattern_embeddings`); a probe query that fails makes the check
   DEGRADED, is listed in `details.performance.failedQueries` and logged, and is never timed
@@ -236,7 +275,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 
 - Source of truth: `data/patterns/*.json` (committed). `data/design-patterns.db` is a build
   artefact (git-ignored), rebuilt by `bun run db:setup` or the test global setup.
-- Schema: `migrations/*.sql` (mirrored in `src/db/migrations/`), tables `patterns`,
+- Schema: `migrations/*.sql`, the only copy (`src/db/migrations/`, unused and drifted from it, was
+  removed 2026-12-30), tables `patterns`,
   `pattern_embeddings`, `pattern_relationships`, `pattern_implementations`, sparse index tables.
 
 ## 7. External integrations and failure behaviour
@@ -339,6 +379,11 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
 - Resolved 2026-12-17 (BR-18): the stdio server did not exit on stdin EOF. The cause was the
   telemetry timer (BR-17), not a choice; it now shuts down gracefully on EOF, which the MCP
   stdio shutdown sequence (close stdin, then SIGTERM) expects first.
+- OPEN QUESTION: the HTTP client key (BR-24) is the first `X-Forwarded-For` address, else
+  `X-Api-Key`, else `X-Real-IP`. A client that reaches the port directly can send any value and so
+  get a fresh bucket. With the default `127.0.0.1` bind only local processes can, and
+  `HTTP_AUTH_TOKEN` keeps strangers out otherwise. Should forwarded headers be trusted only from a
+  configured proxy? That needs the deployment's proxy addresses.
 - OPEN QUESTION: five documented settings have no effect. `CACHE_MAX_SIZE` and `CACHE_TTL` are
   never read; `ENABLE_GRAPH_AUGMENTATION`, `EMBEDDING_COMPRESSION` and `ENABLE_MULTI_LEVEL_CACHE`
   are parsed by `MCPServerConfigBuilder` into config fields that nothing consumes. The

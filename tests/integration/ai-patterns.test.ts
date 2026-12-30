@@ -22,7 +22,6 @@ describe('AI/ML Patterns', () => {
     // Seed patterns for testing
     const seeder = createPatternSeeder(dbManager, {
       patternsPath: path.resolve(__dirname, '../../data/patterns'),
-      batchSize: 10,
       skipExisting: false,
     });
 
@@ -77,7 +76,10 @@ describe('AI/ML Patterns', () => {
   });
 
   it('should include Multi-Agent Collaboration patterns', () => {
-    const aiPatterns = dbManager.query<AIPatternResult>('SELECT * FROM patterns WHERE category = ?', ['AI/ML']);
+    const aiPatterns = dbManager.query<AIPatternResult>(
+      'SELECT * FROM patterns WHERE category = ?',
+      ['AI/ML']
+    );
 
     expect(aiPatterns.length).toBeGreaterThan(3);
   });

@@ -5,7 +5,7 @@
 
 import { BaseCLICommand } from './base-cli-command.js';
 import { getDatabaseManager } from '../../services/database-manager.js';
-import { MigrationManager } from '../../services/migrations.js';
+import { MigrationManager, migrationFailure } from '../../services/migrations.js';
 import { logger } from '../../services/logger.js';
 
 export class MigrateCommand extends BaseCLICommand {
@@ -23,6 +23,7 @@ export class MigrateCommand extends BaseCLICommand {
 
     // Run migrations
     const result = await migrationManager.migrate();
+    if (!result.success) throw migrationFailure(result);
 
     if (result.executed && result.executed.length > 0) {
       logger.info('migrate', `Successfully ran ${result.executed.length} migrations`);

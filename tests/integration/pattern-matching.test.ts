@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseManager } from '../../src/services/database-manager';
-import { VectorOperationsService, createVectorOperationsService } from '../../src/services/vector-operations';
+import {
+  VectorOperationsService,
+  createVectorOperationsService,
+} from '../../src/services/vector-operations';
 import { PatternMatcher, createPatternMatcher } from '../../src/services/pattern-matcher';
 import { createPatternSeeder } from '../../src/services/pattern-seeder';
 import path from 'path';
@@ -112,7 +115,6 @@ describe('Pattern Matching with Semantic Search', () => {
     // Seed patterns for testing
     const seeder = createPatternSeeder(dbManager, {
       patternsPath: path.resolve(__dirname, '../../data/patterns'),
-      batchSize: 10,
       skipExisting: false,
     });
 

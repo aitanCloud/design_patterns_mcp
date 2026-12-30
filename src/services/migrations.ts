@@ -15,8 +15,6 @@ import type {
   MigrationStatus,
   ValidationResult,
   MigrationHealthStatus,
-  ChecksumResolutionOptions,
-  ResolutionResult,
   DryRunResult,
   DryRunMigrationResult,
   MigrationFailure,
@@ -31,6 +29,20 @@ export type {
   ValidationResult,
   MigrationHealthStatus,
 } from './migrations/types.js';
+
+/** The error for a `migrate()` result with `success: false`, naming the failed migration's cause. */
+export function migrationFailure(result: MigrationResult): Error {
+  const cause = result.error ? `: ${result.error.message}` : '';
+  return new Error(`${result.message}${cause}`, { cause: result.error });
+}
+
+/** The non-empty statements of a migration section. */
+function splitStatements(sql: string): string[] {
+  return sql
+    .split(';')
+    .map(s => s.trim())
+    .filter(s => s.length > 0);
+}
 
 export class MigrationManager {
   private db: DatabaseManager;
@@ -69,38 +81,27 @@ export class MigrationManager {
       ON schema_migrations(executed_at);
     `;
 
-    this.db.execute(sql);
+    // execDDL runs every statement; a prepared statement runs only the first (SPEC BR-25).
+    this.db.execDDL(sql);
   }
 
   /**
-   * Get all available migrations
+   * Get all available migrations, in filename order. A file that cannot be read throws: leaving
+   * it out would run the later ones without it (SPEC BR-25).
    */
   getAvailableMigrations(): Migration[] {
-    const migrations: Migration[] = [];
-
-    try {
-      // A missing directory is a packaging or path error, never "no migrations": say so (BR-12).
-      if (!fs.existsSync(this.migrationsPath)) {
-        logger.error('migrations', `Migrations directory not found: ${this.migrationsPath}`);
-        return migrations;
-      }
-
-      const files = fs
-        .readdirSync(this.migrationsPath)
-        .filter(file => file.endsWith('.sql'))
-        .sort();
-
-      for (const file of files) {
-        const migration = this.parseMigrationFile(file);
-        if (migration) {
-          migrations.push(migration);
-        }
-      }
-    } catch (error) {
-      logger.error('migrations', 'Failed to load migrations', toError(error));
+    // A missing directory is a packaging or path error, never "no migrations": say so (BR-12).
+    if (!fs.existsSync(this.migrationsPath)) {
+      logger.error('migrations', `Migrations directory not found: ${this.migrationsPath}`);
+      return [];
     }
 
-    return migrations;
+    return fs
+      .readdirSync(this.migrationsPath)
+      .filter(file => file.endsWith('.sql'))
+      .sort()
+      .map(file => this.parseMigrationFile(file))
+      .filter((migration): migration is Migration => migration !== null);
   }
 
   /**
@@ -147,8 +148,9 @@ export class MigrationManager {
         createdAt: fs.statSync(filePath).birthtime,
       };
     } catch (error) {
-      logger.error('migrations', `Failed to parse migration ${filename}`, toError(error));
-      return null;
+      const cause = toError(error);
+      logger.error('migrations', `Failed to read migration ${filename}`, cause);
+      throw new Error(`Failed to read migration ${filename}: ${cause.message}`, { cause: error });
     }
   }
 
@@ -227,11 +229,11 @@ export class MigrationManager {
         } catch (error) {
           const failure: MigrationFailure = {
             migration: migration.id,
-            error: error instanceof Error ? error : new Error('Unknown error'),
+            error: toError(error),
             timestamp: new Date(),
           };
           failed.push(failure);
-          logger.error('migrations', `Migration failed: ${migration.id}`, error as Error);
+          logger.error('migrations', `Migration failed: ${migration.id}`, toError(error));
 
           if (!options.continueOnError) {
             break;
@@ -262,10 +264,10 @@ export class MigrationManager {
     } catch (error) {
       return {
         success: false,
-        message: `Migration failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        message: `Migration failed: ${toError(error).message}`,
         executed,
         failed,
-        error: error instanceof Error ? error : new Error('Unknown error'),
+        error: toError(error),
       };
     }
   }
@@ -273,33 +275,26 @@ export class MigrationManager {
   /**
    * Execute a single migration
    */
-  protected async executeMigration(migration: Migration): Promise<void> {
-    // Check if this is a DDL-only migration (CREATE, ALTER, DROP statements)
-    const isDDLMigration = this.isDDLMigration(migration.up);
-
-    if (isDDLMigration) {
-      // Execute DDL statements directly - DDL statements auto-commit in SQLite
-      // DDL statements cannot be prepared and reused like DML statements
-      this.executeDDLMigration(migration);
-
-      // Validate DDL execution - ensure tables/indexes were actually created
-      await this.validateDDLMigration(migration);
-    } else {
-      // Execute DML statements in transaction
-      this.db.transaction(() => {
-        this.executeDMLMigration(migration);
-      });
-    }
+  protected executeMigration(migration: Migration): Promise<void> {
+    return Promise.resolve().then(() => {
+      if (this.isDDLMigration(migration.up)) {
+        // DDL statements cannot be prepared and reused like DML statements
+        this.executeDDLMigration(migration);
+        // Ensure tables/indexes were actually created
+        this.validateDDLMigration(migration);
+      } else {
+        this.db.transaction(() => {
+          this.executeDMLMigration(migration);
+        });
+      }
+    });
   }
 
   /**
    * Check if migration contains only DDL statements
    */
   protected isDDLMigration(sql: string): boolean {
-    const statements = sql
-      .split(';')
-      .map(s => s.trim())
-      .filter(s => s.length > 0);
+    const statements = splitStatements(sql);
 
     // Consider DDL if all statements start with DDL keywords
     const ddlKeywords = ['CREATE', 'ALTER', 'DROP', 'PRAGMA'];
@@ -313,10 +308,7 @@ export class MigrationManager {
    */
   protected executeDDLMigration(migration: Migration): void {
     // Split migration SQL into individual statements
-    const statements = migration.up
-      .split(';')
-      .map(s => s.trim())
-      .filter(s => s.length > 0);
+    const statements = splitStatements(migration.up);
 
     // Execute each DDL statement directly
     for (const statement of statements) {
@@ -350,23 +342,8 @@ export class MigrationManager {
   /**
    * Validate DDL migration execution - ensure tables/indexes were actually created
    */
-  protected async validateDDLMigration(migration: Migration): Promise<void> {
-    const statements = await Promise.resolve(
-      migration.up
-        .split(';')
-        .map(s => s.trim())
-        .filter(s => s.length > 0)
-    );
-
-    const createdObjects: string[] = [];
-
-    for (const statement of statements) {
-      if (statement.length > 0) {
-        // Extract object names from DDL statements
-        const objects = this.extractCreatedObjects(statement);
-        createdObjects.push(...objects);
-      }
-    }
+  protected validateDDLMigration(migration: Migration): void {
+    const createdObjects = this.createdObjectNames(migration);
 
     // Validate that all expected objects exist
     for (const objectName of createdObjects) {
@@ -410,58 +387,30 @@ export class MigrationManager {
   }
 
   /**
-   * Check if database object exists
+   * Whether a table or index of this name exists. A failed lookup throws: answering "no" would let
+   * a rollback drop an existing table (SPEC BR-25).
    */
   protected objectExists(objectName: string): boolean {
-    try {
-      // Check if it's a table
-      const tableCheck = this.db.query(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+    return (
+      this.db.queryOne(
+        "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'index') AND name = ?",
         [objectName]
-      );
-      if (tableCheck.length > 0) {
-        return true;
-      }
+      ) !== null
+    );
+  }
 
-      // Check if it's an index
-      const indexCheck = this.db.query(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?",
-        [objectName]
-      );
-      if (indexCheck.length > 0) {
-        return true;
-      }
-
-      return false;
-    } catch (error) {
-      logger.error(
-        'migrations',
-        `Failed to check existence of object '${objectName}'`,
-        error as Error
-      );
-      return false;
-    }
+  /** Names of the tables and indexes the migration's UP section creates, in order. */
+  private createdObjectNames(migration: Migration): string[] {
+    return splitStatements(migration.up).flatMap(sql => this.extractCreatedObjects(sql));
   }
 
   /**
-   * Rollback DDL migration by dropping created objects
+   * Undo a failed DDL migration: drop what it created, in reverse order. `existing` names the
+   * objects that were there before it ran; those are never dropped, since the migrations
+   * re-declare tables with IF NOT EXISTS and dropping one loses its data (SPEC BR-25).
    */
-  private async rollbackDDLMigration(migration: Migration): Promise<void> {
-    const statements = await Promise.resolve(
-      migration.up
-        .split(';')
-        .map(s => s.trim())
-        .filter(s => s.length > 0)
-    );
-
-    const createdObjects: string[] = [];
-
-    for (const statement of statements) {
-      if (statement.length > 0) {
-        const objects = this.extractCreatedObjects(statement);
-        createdObjects.push(...objects);
-      }
-    }
+  private rollbackDDLMigration(migration: Migration, existing: ReadonlySet<string>): void {
+    const createdObjects = this.createdObjectNames(migration).filter(name => !existing.has(name));
 
     // Attempt to drop created objects in reverse order
     for (const objectName of createdObjects.reverse()) {
@@ -474,7 +423,7 @@ export class MigrationManager {
           );
         }
       } catch (error) {
-        logger.warn('migrations', `Failed to rollback object '${objectName}'`, error as Error);
+        logger.warn('migrations', `Failed to rollback object '${objectName}'`, toError(error));
         // Continue with other objects
       }
     }
@@ -500,7 +449,7 @@ export class MigrationManager {
         }
       }
     } catch (error) {
-      logger.error('migrations', `Failed to drop object '${objectName}'`, error as Error);
+      logger.error('migrations', `Failed to drop object '${objectName}'`, toError(error));
       throw error;
     }
   }
@@ -510,10 +459,7 @@ export class MigrationManager {
    */
   private executeDMLMigration(migration: Migration): void {
     // Split migration SQL into individual statements
-    const statements = migration.up
-      .split(';')
-      .map(s => s.trim())
-      .filter(s => s.length > 0);
+    const statements = splitStatements(migration.up);
 
     // Execute each DML statement
     for (const statement of statements) {
@@ -521,7 +467,7 @@ export class MigrationManager {
         try {
           this.db.execute(statement);
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : String(error);
+          const errorMessage = toError(error).message;
           // Ignore "already exists" errors for indexes and tables
           if (
             errorMessage.includes('already exists') ||
@@ -551,6 +497,9 @@ export class MigrationManager {
     const maxRetries = options.maxRetries ?? 3;
     const retryDelay = options.retryDelay ?? 1000;
 
+    const existing = new Set(
+      this.createdObjectNames(migration).filter(name => this.objectExists(name))
+    );
     let lastError: Error | null = null;
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -558,18 +507,18 @@ export class MigrationManager {
         await this.executeMigration(migration);
         return; // Success
       } catch (error) {
-        lastError = error instanceof Error ? error : new Error('Unknown error');
+        lastError = toError(error);
 
         // Attempt rollback for DDL migrations on failure
         if (this.isDDLMigration(migration.up)) {
           try {
-            await this.rollbackDDLMigration(migration);
+            this.rollbackDDLMigration(migration, existing);
             logger.info('migrations', `Rolled back DDL migration ${migration.id} after failure`);
           } catch (rollbackError) {
             logger.error(
               'migrations',
               `Failed to rollback migration ${migration.id}`,
-              rollbackError as Error
+              toError(rollbackError)
             );
           }
         }
@@ -586,59 +535,6 @@ export class MigrationManager {
 
     // All retries failed
     throw lastError ?? new Error(`Migration ${migration.id} failed after ${maxRetries} attempts`);
-  }
-
-  /**
-   * Recover from failed migrations
-   */
-  async recoverFailedMigrations(): Promise<MigrationResult> {
-    const executed = this.getExecutedMigrations();
-    const available = this.getAvailableMigrations();
-    const failed: MigrationFailure[] = [];
-
-    for (const record of executed) {
-      const migration = available.find(m => m.id === record.id);
-      if (!migration) {
-        failed.push({
-          migration: record.id,
-          error: new Error('Migration file not found'),
-          timestamp: new Date(),
-        });
-        continue;
-      }
-
-      // Check checksum
-      const currentChecksum = this.calculateChecksum(migration.up);
-      if (currentChecksum !== record.checksum) {
-        try {
-          // Attempt to resolve checksum mismatch
-          const resolution = await this.resolveChecksumMismatch(record.id, { forceUpdate: true });
-          if (!resolution.success) {
-            failed.push({
-              migration: record.id,
-              error: new Error(`Checksum resolution failed: ${resolution.message}`),
-              timestamp: new Date(),
-            });
-          }
-        } catch (error) {
-          failed.push({
-            migration: record.id,
-            error: error instanceof Error ? error : new Error('Recovery failed'),
-            timestamp: new Date(),
-          });
-        }
-      }
-    }
-
-    return {
-      success: failed.length === 0,
-      message:
-        failed.length === 0
-          ? 'All migrations recovered successfully'
-          : `${failed.length} migrations could not be recovered`,
-      executed: failed.length === 0 ? executed : [],
-      failed,
-    };
   }
 
   /**
@@ -732,9 +628,9 @@ export class MigrationManager {
     } catch (error) {
       return {
         success: false,
-        message: `Rollback failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        message: `Rollback failed: ${toError(error).message}`,
         rolledBack,
-        error: error instanceof Error ? error : new Error('Unknown error'),
+        error: toError(error),
       };
     }
   }
@@ -751,7 +647,7 @@ export class MigrationManager {
 
     this.db.transaction(() => {
       // Execute rollback SQL
-      this.db.execute(migration.down);
+      this.db.execDDL(migration.down);
 
       // Remove migration record
       this.db.execute('DELETE FROM schema_migrations WHERE id = ?', [record.id]);
@@ -833,36 +729,6 @@ export class MigrationManager {
   }
 
   /**
-   * Create a new migration file
-   */
-  createMigration(name: string): string {
-    const timestamp = Date.now();
-    const id = timestamp.toString();
-    const filename = `${id}_${name}.sql`;
-    const filePath = path.join(this.migrationsPath, filename);
-
-    // Ensure migrations directory exists
-    if (!fs.existsSync(this.migrationsPath)) {
-      fs.mkdirSync(this.migrationsPath, { recursive: true });
-    }
-
-    const template = `-- Migration: ${name}
--- Created: ${new Date().toISOString()}
-
--- UP
--- Add your migration SQL here
-
--- DOWN
--- Add your rollback SQL here
-`;
-
-    fs.writeFileSync(filePath, template);
-    logger.info('migrations', `Migration created: ${filePath}`);
-
-    return filePath;
-  }
-
-  /**
    * Get migration status
    */
   async getStatus(): Promise<MigrationStatus> {
@@ -931,72 +797,6 @@ export class MigrationManager {
   }
 
   /**
-   * Handle checksum mismatch resolution
-   */
-  async resolveChecksumMismatch(
-    migrationId: string,
-    options: ChecksumResolutionOptions = {}
-  ): Promise<ResolutionResult> {
-    const executed = await Promise.resolve(this.getExecutedMigrations());
-    const record = executed.find(r => r.id === migrationId);
-
-    if (!record) {
-      return {
-        success: false,
-        message: `Migration ${migrationId} not found in executed migrations`,
-      };
-    }
-
-    const available = this.getAvailableMigrations();
-    const migration = available.find(m => m.id === migrationId);
-
-    if (!migration) {
-      return {
-        success: false,
-        message: `Migration file for ${migrationId} not found`,
-      };
-    }
-
-    const currentChecksum = this.calculateChecksum(migration.up);
-
-    if (currentChecksum === record.checksum) {
-      return {
-        success: true,
-        message: 'Checksum already matches',
-      };
-    }
-
-    // Handle resolution based on options
-    if (options.forceUpdate) {
-      // Update the checksum in the database
-      this.db.execute('UPDATE schema_migrations SET checksum = ? WHERE id = ?', [
-        currentChecksum,
-        migrationId,
-      ]);
-      logger.warn('migrations', `Updated checksum for migration ${migrationId}`);
-      return {
-        success: true,
-        message: `Checksum updated for migration ${migrationId}`,
-      };
-    }
-
-    if (options.skipValidation) {
-      logger.warn('migrations', `Skipping checksum validation for migration ${migrationId}`);
-      return {
-        success: true,
-        message: `Checksum validation skipped for migration ${migrationId}`,
-      };
-    }
-
-    return {
-      success: false,
-      message: `Checksum mismatch for migration ${migrationId}. Use forceUpdate or skipValidation options to resolve.`,
-      expectedChecksum: record.checksum,
-      actualChecksum: currentChecksum,
-    };
-  }
-
-  /**
    * Perform gradual migration (Strangler Fig pattern)
    * Migrates one step at a time with validation
    */
@@ -1057,7 +857,7 @@ export class MigrationManager {
           break;
         }
       } catch (error) {
-        const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+        const errorMsg = toError(error).message;
         results.push({
           migration: migration.id,
           success: false,
@@ -1069,7 +869,7 @@ export class MigrationManager {
             success: false,
             message: `Migration failed at ${migration.id}: ${errorMsg}`,
             executed,
-            error: error instanceof Error ? error : new Error(errorMsg),
+            error: toError(error),
           };
         }
       }
@@ -1115,7 +915,7 @@ export class MigrationManager {
     } catch (error) {
       return {
         valid: false,
-        errors: [error instanceof Error ? error.message : 'Validation error'],
+        errors: [toError(error).message],
       };
     }
   }
@@ -1150,7 +950,7 @@ export class MigrationManager {
         results.push({
           migration: migration.id,
           valid: false,
-          errors: [error instanceof Error ? error.message : 'Unknown error'],
+          errors: [toError(error).message],
           checksum: this.calculateChecksum(migration.up),
         });
       }
@@ -1175,10 +975,7 @@ export class MigrationManager {
 
     try {
       // Basic SQL validation - check for common issues
-      const statements = sql
-        .split(';')
-        .map(s => s.trim())
-        .filter(s => s.length > 0);
+      const statements = splitStatements(sql);
 
       for (const statement of statements) {
         // Check for incomplete statements
@@ -1203,7 +1000,7 @@ export class MigrationManager {
     } catch (error) {
       return {
         valid: false,
-        errors: [error instanceof Error ? error.message : 'SQL parsing error'],
+        errors: [toError(error).message],
       };
     }
   }

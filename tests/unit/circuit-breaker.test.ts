@@ -4,7 +4,11 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { CircuitBreaker, CircuitBreakerState, CircuitBreakerError } from '../../src/utils/circuit-breaker.js';
+import {
+  CircuitBreaker,
+  CircuitBreakerState,
+  CircuitBreakerError,
+} from '../../src/utils/circuit-breaker.js';
 
 describe('Circuit Breaker', () => {
   let circuitBreaker: CircuitBreaker;
@@ -43,7 +47,8 @@ describe('Circuit Breaker', () => {
     });
 
     it('should reset failure count on success', async () => {
-      const operation = vi.fn()
+      const operation = vi
+        .fn()
         .mockRejectedValueOnce(new Error('fail'))
         .mockResolvedValueOnce('success');
 
@@ -125,6 +130,22 @@ describe('Circuit Breaker', () => {
       const stats = circuitBreaker.getStats();
       expect(stats.state).toBe(CircuitBreakerState.CLOSED);
       expect(stats.successCount).toBe(config.successThreshold);
+    });
+
+    it('needs the full success threshold on every recovery, whatever succeeded before (SPEC BR-28)', async () => {
+      const succeed = () => Promise.resolve('ok');
+      const fail = () => Promise.reject(new Error('fail'));
+      // Healthy traffic first: these successes used to count towards the recovery.
+      for (let i = 0; i < 5; i++) await circuitBreaker.execute(succeed);
+      for (let i = 0; i < config.failureThreshold; i++) {
+        await expect(circuitBreaker.execute(fail)).rejects.toThrow('fail');
+      }
+      await new Promise(resolve => setTimeout(resolve, config.recoveryTimeout + 100));
+
+      await circuitBreaker.execute(succeed);
+      expect(circuitBreaker.getStats().state).toBe(CircuitBreakerState.HALF_OPEN);
+      await circuitBreaker.execute(succeed);
+      expect(circuitBreaker.getStats().state).toBe(CircuitBreakerState.CLOSED);
     });
 
     it('should reopen circuit if failure occurs in half-open state', async () => {

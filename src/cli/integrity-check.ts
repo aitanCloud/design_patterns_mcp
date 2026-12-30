@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
  * Pattern Relationship Integrity Check CLI
- * Verifies all pattern relationships are valid
+ * Verifies all pattern relationships are valid. Exits 1 when a check fails, cannot run, or its
+ * repair cannot be saved; with --json, stdout is one JSON document, or empty when
+ * --schema fails first (SPEC BR-27).
  */
 import { DatabaseManager } from '../services/database-manager.js';
 import { RelationshipIntegrityChecker } from '../services/relationship-integrity-checker.js';
 import { validatePatternFile, formatValidationResult } from '../utils/pattern-schema-validation.js';
+import { toError } from '../utils/type-guards.js';
 import fs from 'fs';
 import path from 'path';
 import { resolveDatabasePathFromEnv, resolvePatternsPath } from '../core/path-resolver.js';
@@ -17,24 +20,20 @@ interface CLIOptions {
   jsonOutput: boolean;
 }
 
-async function main(): Promise<void> {
+async function main(): Promise<boolean> {
   const options: CLIOptions = parseArguments();
 
-  const dbPath = resolveDatabasePathFromEnv();
-  const db = new DatabaseManager({ filename: dbPath });
+  const db = new DatabaseManager({
+    filename: resolveDatabasePathFromEnv(),
+    options: { fileMustExist: true },
+  });
+  await db.initialize();
 
   try {
-    await db.initialize();
-
-    if (options.schemaCheck) {
-      await runSchemaValidation(options.verbose);
-    }
-
-    await runIntegrityCheck(db, options);
-  } catch (error) {
-    console.error('Integrity check failed:', error instanceof Error ? error.message : error);
-    process.exit(1);
+    if (options.schemaCheck && !runSchemaValidation(options)) return false;
+    return await runIntegrityCheck(db, options);
   } finally {
+    // Writes the file back, which is what saves a --fix.
     await db.close();
   }
 }
@@ -49,9 +48,11 @@ function parseArguments(): CLIOptions {
   };
 }
 
-function runSchemaValidation(verbose: boolean): Promise<void> {
-  console.log('Running schema validation...');
-  console.log('');
+/** Whether every catalog file is valid. With --json the report goes to stderr. */
+function runSchemaValidation({ verbose, jsonOutput }: CLIOptions): boolean {
+  const print = jsonOutput ? console.error : console.log;
+  print('Running schema validation...');
+  print('');
 
   const patternsPath = resolvePatternsPath(import.meta.url);
   const files = fs.readdirSync(patternsPath).filter(f => f.endsWith('.json'));
@@ -66,8 +67,8 @@ function runSchemaValidation(verbose: boolean): Promise<void> {
     const result = validatePatternFile(filePath, content);
 
     if (verbose || !result.valid) {
-      console.log(formatValidationResult(result, file));
-      console.log('');
+      print(formatValidationResult(result, file));
+      print('');
     }
 
     totalErrors += result.errors.length;
@@ -80,37 +81,39 @@ function runSchemaValidation(verbose: boolean): Promise<void> {
     });
   }
 
-  console.log('═'.repeat(50));
-  console.log('SCHEMA VALIDATION SUMMARY');
-  console.log('═'.repeat(50));
-  console.log(`Total files: ${files.length}`);
-  console.log(`Valid: ${results.filter(r => r.valid).length}`);
-  console.log(`Invalid: ${results.filter(r => !r.valid).length}`);
-  console.log(`Total errors: ${totalErrors}`);
-  console.log(`Total warnings: ${totalWarnings}`);
-  console.log('');
+  print('═'.repeat(50));
+  print('SCHEMA VALIDATION SUMMARY');
+  print('═'.repeat(50));
+  print(`Total files: ${files.length}`);
+  print(`Valid: ${results.filter(r => r.valid).length}`);
+  print(`Invalid: ${results.filter(r => !r.valid).length}`);
+  print(`Total errors: ${totalErrors}`);
+  print(`Total warnings: ${totalWarnings}`);
+  print('');
 
   if (totalErrors > 0) {
-    console.log('Schema validation FAILED');
-    process.exit(1);
+    print('Schema validation FAILED');
   } else if (verbose) {
-    console.log('Schema validation passed');
+    print('Schema validation passed');
   }
 
-  return Promise.resolve();
+  return totalErrors === 0;
 }
 
-async function runIntegrityCheck(db: DatabaseManager, options: CLIOptions): Promise<void> {
-  console.log('Running relationship integrity check...');
-  console.log('');
-
+/** Whether the relationships are valid, after the repair when --fix is given. */
+async function runIntegrityCheck(db: DatabaseManager, options: CLIOptions): Promise<boolean> {
   const checker = new RelationshipIntegrityChecker(db);
   const result = await checker.checkIntegrity();
 
   if (options.jsonOutput) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
+    if (!result.valid && options.fix) await checker.fixBrokenReferences();
+    const final = options.fix ? await checker.checkIntegrity() : result;
+    console.log(JSON.stringify(final, null, 2));
+    return final.valid;
   }
+
+  console.log('Running relationship integrity check...');
+  console.log('');
 
   console.log(checker.formatReport(result));
   console.log('');
@@ -132,22 +135,30 @@ async function runIntegrityCheck(db: DatabaseManager, options: CLIOptions): Prom
     console.log('');
     console.log('Running check again to verify...');
     const recheck = await checker.checkIntegrity();
-    if (recheck.valid) {
-      console.log('All issues fixed!');
-    } else {
-      console.log('Some issues remain. Consider manual review.');
-    }
+    console.log(
+      recheck.valid ? 'All issues fixed!' : 'Some issues remain. Consider manual review.'
+    );
+    return recheck.valid;
   }
 
-  if (!result.valid && !options.fix) {
+  if (!result.valid) {
     console.log('Integrity check FAILED');
     console.log('');
     console.log('To fix automatically, run:');
     console.log('  bun run integrity-check --fix');
-    process.exit(1);
+    return false;
   }
 
   console.log(`Check completed in ${result.duration}ms`);
+  return true;
 }
 
-main().catch(console.error);
+main().then(
+  ok => {
+    process.exitCode = ok ? 0 : 1;
+  },
+  (error: unknown) => {
+    console.error('Integrity check failed:', toError(error).message);
+    process.exitCode = 1;
+  }
+);
