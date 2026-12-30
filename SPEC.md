@@ -525,16 +525,17 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     second); `ac37880` cache-internal helpers un-exported.
   - Docs: `a5d01fd`, `fbc4410` and the commits above update BR-21..BR-23, FR-3, FR-5 and §9.
 - 2026-12-30 (UPG-20261230c587), fifth upgrade cycle, scope: build, start, serve, stop (base
-  `origin/master` f1388b6; gate before: 113 files, 850 passed; after: 118 files, 910 passed, also
+  `origin/master` f1388b6; gate before: 113 files, 850 passed; after: 118 files, 916 passed, also
   from a clean `dist/` and database, whose 710 patterns equal the previous build's row for row):
   - §9 Security: `bun audit fix`, minimatch 11.0.10 / 11.0.13 -> 11.0.25
     (GHSA-p9q2-3w37-w9wr); bun audit 1 moderate -> 0.
   - D5 error handling: BR-24 rate limiter, BR-25 migrations, BR-26 seeding and startup, BR-27 CLI
     exit codes, BR-28 circuit breaker added; BR-18 shutdown order and HTTP drain; FR-5 bad
     `get_health_status` input. RED: with `src/` and `package.json` of the base and this branch's
-    tests, `pnpm test` is rc=1, 54 failed; restored, rc=0. The SIGTERM e2e case and `integrity-check` with `--fix` or
+    tests, `pnpm test` is rc=1, 60 failed; restored, rc=0. The SIGTERM e2e case and `integrity-check` with `--fix` or
     in a read-only directory pass on the base too: they pin behaviour, they prove no fix.
-    Review fixes in `c26d6a9` (19 tests RED before it), `4a9c713`, `29f2a62` (3 each), `4f19d8b` (5) and `f7b4ab8` (2):
+    Review fixes in `c26d6a9` (19 tests RED before it), `4a9c713`, `29f2a62` (3 each), `4f19d8b` (5), `f7b4ab8` (2) and
+    `9a159de` (7):
     skipped catalog entries reported,
     migrations and embedding rebuilds atomic, `db:setup` exit code, drain under a short limit.
   - Dead code: `src/db/migrations/` (§6); unused methods of `MigrationManager`, `PatternSeeder` and
