@@ -119,7 +119,7 @@ describe('migration failures (SPEC BR-25)', () => {
     expect(objects()).not.toContain('a');
   });
 
-  it.each(['migrate', 'migrateGradually'] as const)(
+  it.each(['migrate', 'migrateGradually', 'dryRun'] as const)(
     '%s() refuses two files with one id, on every run, before running anything',
     async method => {
       write('001_a.sql', 'CREATE TABLE a (id INTEGER);');
@@ -127,8 +127,9 @@ describe('migration failures (SPEC BR-25)', () => {
       const manager = new MigrationManager(db, dir);
       manager.initialize();
 
-      await expect(manager[method]()).rejects.toThrow(/Duplicate migration ID: 001/);
-      await expect(manager[method]()).rejects.toThrow(/Duplicate migration ID: 001/);
+      const duplicate = 'Duplicate migration ID: 001 (a, b)';
+      await expect(manager[method]()).rejects.toThrow(duplicate);
+      await expect(manager[method]()).rejects.toThrow(duplicate);
       expect(objects()).not.toContain('a');
     }
   );

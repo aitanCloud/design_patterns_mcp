@@ -61,7 +61,7 @@ export class PatternSeeder {
       const patternFiles = this.getPatternFiles();
 
       // First pass: Load all patterns and collect relationships
-      const allPatterns: Pattern[] = [];
+      const allPatterns: Array<{ pattern: Pattern; implementations: RawImplementation[] }> = [];
       const allRelationships: Array<{
         sourceId: string;
         relationship: unknown;
@@ -97,7 +97,20 @@ export class PatternSeeder {
             });
           }
 
-          allPatterns.push(pattern);
+          // Checked here, not when inserted, so a run that finds the pattern stored reports it too
+          const implementations = this.listOf(
+            pattern.implementations,
+            'implementations',
+            pattern.id
+          ).filter((entry): entry is RawImplementation => {
+            if (isObject(entry)) return true;
+            this.recordFailure(
+              `Skipping an implementation of pattern ${pattern.id}`,
+              new Error(`expected an object, got ${String(entry)}`)
+            );
+            return false;
+          });
+          allPatterns.push({ pattern, implementations });
 
           // Legacy relatedPatterns format: a name or id, or a whole pattern object
           const related = pattern.relatedPatterns ?? pattern.related_patterns;
@@ -122,8 +135,8 @@ export class PatternSeeder {
       // that `skipExisting` keeps is left as it is, implementations included.
       const stored = new Set<string>();
       this.db.transaction(() => {
-        for (const pattern of allPatterns) {
-          const { id, implementations } = pattern;
+        for (const { pattern, implementations } of allPatterns) {
+          const { id } = pattern;
           if (stored.has(id)) continue;
           try {
             const inserted = this.insertPattern(pattern);
@@ -134,7 +147,7 @@ export class PatternSeeder {
             continue;
           }
           totalPatterns++;
-          for (const implementation of this.listOf(implementations, 'implementations', id)) {
+          for (const implementation of implementations) {
             if (this.insertImplementation(id, implementation)) totalImplementations++;
           }
         }
@@ -246,10 +259,8 @@ export class PatternSeeder {
   /**
    * Insert an implementation of a pattern this run inserted.
    */
-  private insertImplementation(patternId: string, entry: unknown): boolean {
+  private insertImplementation(patternId: string, implementation: RawImplementation): boolean {
     try {
-      if (!isObject(entry)) throw new Error(`expected an object, got ${String(entry)}`);
-      const implementation: RawImplementation = entry;
       const sql = `
         INSERT INTO pattern_implementations (
           id, pattern_id, language, approach, code, explanation,

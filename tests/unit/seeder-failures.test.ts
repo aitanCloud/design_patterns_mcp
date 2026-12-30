@@ -126,6 +126,8 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
     expect(seeded()).toEqual(['bad', 'good']);
     expect(result.success).toBe(false);
     expect(result.errors).toEqual([expect.stringMatching(/\bbad\b/)]);
+    // Still reported when the pattern is already there: a second run must not look clean.
+    expect((await seed()).errors).toEqual(result.errors);
   });
 
   it.each([

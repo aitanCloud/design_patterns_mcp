@@ -179,11 +179,13 @@ export class MigrationManager {
     return available.filter(migration => !executedIds.has(migration.id));
   }
 
+  /** One message per id that several migration files share, naming them. */
   private duplicateIdErrors(migrations: Migration[]): string[] {
-    const ids = migrations.map(m => m.id);
-    return ids
-      .filter((id, index) => ids.indexOf(id) !== index)
-      .map(id => `Duplicate migration ID: ${id}`);
+    const names = new Map<string, string[]>();
+    for (const { id, name } of migrations) names.set(id, [...(names.get(id) ?? []), name]);
+    return [...names]
+      .filter(([, sharing]) => sharing.length > 1)
+      .map(([id, sharing]) => `Duplicate migration ID: ${id} (${sharing.join(', ')})`);
   }
 
   /**
@@ -867,6 +869,7 @@ export class MigrationManager {
    * Perform dry-run migration
    */
   async dryRun(): Promise<DryRunResult> {
+    this.assertUniqueIds();
     const pending = await this.getPendingMigrations();
 
     if (pending.length === 0) {
