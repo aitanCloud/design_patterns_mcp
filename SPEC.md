@@ -224,7 +224,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   accepts is the pattern, its implementations included, on every file system. Seeding
   again leaves an existing pattern as it is, implementations included (it added a second copy of
   each implementation), so a corrected entry of a stored pattern needs a rebuilt database; a
-  malformed entry is reported on every run. At startup the server
+  malformed entry is checked before the stored pattern is looked up, so it is reported on every
+  run; the error names the bad field and does not quote the entry. At startup the server
   stops with the cause when a migration fails or the database holds no pattern after seeding;
   when seeding failed in part it logs an error and starts with what it has. Both results used to
   be ignored. Pinned by `tests/unit/seeder-failures.test.ts` and

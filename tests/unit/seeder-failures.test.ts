@@ -70,6 +70,33 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
     expect(result.errors).toEqual([expect.stringContaining('no-complexity')]);
   });
 
+  it('a refused second definition is reported on every run, like a date that is no date', async () => {
+    write('a.json', [pattern('p')]);
+    write('b.json', [
+      pattern('p', { complexity: 5 }),
+      pattern('p', { createdAt: 'someday' }),
+      pattern('p', { updatedAt: 'someday' }),
+    ]);
+    const errors = [
+      expect.stringMatching(/pattern p .*b\.json.*complexity/),
+      expect.stringMatching(/pattern p .*b\.json.*createdAt/),
+      expect.stringMatching(/pattern p .*b\.json.*updatedAt/),
+    ];
+
+    expect(await seed()).toMatchObject({ success: false, totalPatterns: 1, errors });
+    expect(await seed()).toMatchObject({ success: false, totalPatterns: 0, errors });
+  });
+
+  it('an error names the bad field and does not quote the entry', async () => {
+    const code = 'x'.repeat(5000);
+    write('p.json', [pattern('p', { implementations: [{ code, language: 7 }] })]);
+
+    const [error] = (await seed()).errors;
+
+    expect(error).toContain('language');
+    expect(error).not.toContain('xxx');
+  });
+
   it('a missing catalog directory is a failure naming the path, not "seeded 0 patterns"', async () => {
     const missing = path.join(dir, 'nope');
     const result = await seed(missing);
@@ -120,6 +147,21 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
     ['a null implementation', { implementations: [null] }],
     ['a list as an implementation', { implementations: [[1]] }],
     ['an implementation field that is not text', { implementations: [{ code: { a: 1 } }] }],
+    ['dependencies that are not a list', { implementations: [{ dependencies: { a: 1 } }] }],
+    ['a dependency that is not text', { implementations: [{ dependencies: [1] }] }],
+    [
+      'a relationship type that is not text, before a good one to the same pattern',
+      {
+        relationships: [
+          { name: 'good', type: { a: 1 } },
+          { name: 'good', type: 'uses' },
+        ],
+      },
+    ],
+    [
+      'a relationship strength that is not a number, after a good one to the same pattern',
+      { relationships: [{ name: 'good' }, { name: 'good', strength: 'high' }] },
+    ],
   ])('%s is reported and costs no pattern', async (_label, extra) => {
     write('p.json', [pattern('bad', extra), pattern('good')]);
 
@@ -181,8 +223,8 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
     expect(result).toMatchObject({ success: false, totalPatterns: 1, totalImplementations: 1 });
     expect(seeded()).toEqual(['p']);
 
-    // Nor does a later seed add the refused definition's implementations.
-    await seed();
+    // A later seed reports the refused definition again and adds none of its implementations.
+    expect((await seed()).errors).toEqual(result.errors);
     expect(db.query('SELECT language FROM pattern_implementations')).toEqual([
       { language: 'rust' },
     ]);

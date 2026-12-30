@@ -34,6 +34,8 @@ interface RawImplementation {
   dependencies?: string[];
 }
 
+type PatternRow = Array<string | null>;
+
 export class PatternSeeder {
   private db: DatabaseManager;
   private config: SeederConfig;
@@ -61,7 +63,11 @@ export class PatternSeeder {
       const patternFiles = this.getPatternFiles();
 
       // First pass: Load all patterns and collect relationships
-      const allPatterns: Array<{ pattern: Pattern; implementations: RawImplementation[] }> = [];
+      const allPatterns: Array<{
+        id: string;
+        row: PatternRow;
+        implementations: RawImplementation[];
+      }> = [];
       const allRelationships: Array<{
         sourceId: string;
         relationship: unknown;
@@ -98,19 +104,28 @@ export class PatternSeeder {
           }
 
           // Checked here, not when inserted, so a run that finds the pattern stored reports it too
+          let row: PatternRow;
+          try {
+            row = this.patternRow(pattern);
+          } catch (error) {
+            this.recordFailure(`Skipping pattern ${pattern.id} in file ${file}`, error);
+            continue;
+          }
+
           const implementations = this.listOf(
             pattern.implementations,
             'implementations',
             pattern.id
           ).filter((entry): entry is RawImplementation => {
-            if (this.isImplementation(entry)) return true;
-            this.recordFailure(
-              `Skipping an implementation of pattern ${pattern.id}`,
-              new Error(`expected an object with text fields, got ${JSON.stringify(entry)}`)
-            );
-            return false;
+            try {
+              this.assertImplementation(entry);
+              return true;
+            } catch (error) {
+              this.recordFailure(`Skipping an implementation of pattern ${pattern.id}`, error);
+              return false;
+            }
           });
-          allPatterns.push({ pattern, implementations });
+          allPatterns.push({ id: pattern.id, row, implementations });
 
           // Legacy relatedPatterns format: a name or id, or a whole pattern object
           const related = pattern.relatedPatterns ?? pattern.related_patterns;
@@ -135,11 +150,10 @@ export class PatternSeeder {
       // that `skipExisting` keeps is left as it is, implementations included.
       const stored = new Set<string>();
       this.db.transaction(() => {
-        for (const { pattern, implementations } of allPatterns) {
-          const { id } = pattern;
+        for (const { id, row, implementations } of allPatterns) {
           if (stored.has(id)) continue;
           try {
-            const inserted = this.insertPattern(pattern);
+            const inserted = this.insertPattern(id, row);
             stored.add(id);
             if (!inserted) continue;
           } catch (error) {
@@ -200,12 +214,27 @@ export class PatternSeeder {
     return [];
   }
 
-  private isImplementation(entry: unknown): entry is RawImplementation {
-    if (!isObject(entry) || Array.isArray(entry)) return false;
-    const { language, approach, code, explanation } = entry;
-    return [language, approach, code, explanation].every(
-      field => field === undefined || field === null || typeof field === 'string'
-    );
+  /** Throws unless every field that is set has the type; names the field, not its content. */
+  private assertFields(
+    entry: Record<string, unknown>,
+    fields: string[],
+    type: 'string' | 'number'
+  ): void {
+    for (const field of fields) {
+      const value = entry[field];
+      if (value !== undefined && value !== null && typeof value !== type) {
+        throw new Error(`${field} must be a ${type}, got ${typeof value}`);
+      }
+    }
+  }
+
+  private assertImplementation(entry: unknown): asserts entry is RawImplementation {
+    if (!isObject(entry) || Array.isArray(entry)) throw new Error('expected an object');
+    this.assertFields(entry, ['language', 'approach', 'code', 'explanation'], 'string');
+    const dependencies = entry.dependencies ?? [];
+    if (!Array.isArray(dependencies) || dependencies.some(name => typeof name !== 'string')) {
+      throw new Error('dependencies must be a list of strings');
+    }
   }
 
   /**
@@ -226,11 +255,40 @@ export class PatternSeeder {
     return true;
   }
 
+  /** The pattern's column values, in `insertPattern` order. Throws on one it cannot store. */
+  private patternRow(pattern: Pattern): PatternRow {
+    const complexity: unknown = pattern.complexity;
+    if (typeof complexity !== 'string') {
+      throw new Error(`complexity must be a string, got ${typeof complexity}`);
+    }
+    const timestamp = (field: 'createdAt' | 'updatedAt'): string => {
+      const date = pattern[field] ? new Date(pattern[field]) : new Date();
+      if (Number.isNaN(date.getTime())) throw new Error(`${field} is not a date`);
+      return date.toISOString();
+    };
+
+    return [
+      pattern.id,
+      pattern.name,
+      pattern.category,
+      pattern.description,
+      JSON.stringify(pattern.when_to_use || []),
+      JSON.stringify(pattern.benefits || []),
+      JSON.stringify(pattern.drawbacks || []),
+      JSON.stringify(pattern.use_cases || []),
+      complexity,
+      JSON.stringify(pattern.tags || []),
+      pattern.examples ? JSON.stringify(pattern.examples) : null,
+      timestamp('createdAt'),
+      timestamp('updatedAt'),
+    ];
+  }
+
   /** Insert a pattern. False when it exists and `skipExisting` keeps it; a refused row throws. */
-  private insertPattern(pattern: Pattern): boolean {
+  private insertPattern(id: string, row: PatternRow): boolean {
     if (this.config.skipExisting) {
       const existing = this.db.queryOne<{ id: string }>('SELECT id FROM patterns WHERE id = ?', [
-        pattern.id,
+        id,
       ]);
       if (existing) {
         return false; // Skip existing
@@ -244,23 +302,7 @@ export class PatternSeeder {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
-    const params = [
-      pattern.id,
-      pattern.name,
-      pattern.category,
-      pattern.description,
-      JSON.stringify(pattern.when_to_use || []),
-      JSON.stringify(pattern.benefits || []),
-      JSON.stringify(pattern.drawbacks || []),
-      JSON.stringify(pattern.use_cases || []),
-      pattern.complexity,
-      JSON.stringify(pattern.tags || []),
-      pattern.examples ? JSON.stringify(pattern.examples) : null,
-      (pattern.createdAt ? new Date(pattern.createdAt) : new Date()).toISOString(),
-      (pattern.updatedAt ? new Date(pattern.updatedAt) : new Date()).toISOString(),
-    ];
-
-    this.db.execute(sql, params);
+    this.db.execute(sql, row);
     return true;
   }
 
@@ -314,6 +356,8 @@ export class PatternSeeder {
         description = `Related to ${entry}`;
       } else if (isObject(entry)) {
         // New format: the entry is an object
+        this.assertFields(entry, ['type', 'description'], 'string');
+        this.assertFields(entry, ['strength'], 'number');
         const relationship: RawRelationship = entry;
         targetPatternId =
           relationship.targetPatternId ??
@@ -364,7 +408,7 @@ export class PatternSeeder {
           }
         }
       } else {
-        throw new Error(`no target pattern in ${JSON.stringify(entry)}`);
+        throw new Error('no target pattern id or name');
       }
 
       // Check if relationship already exists
