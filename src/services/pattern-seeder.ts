@@ -117,23 +117,24 @@ export class PatternSeeder {
         throw new Error(`No patterns found in ${this.config.patternsPath}`);
       }
 
-      // Second pass: Insert all patterns
+      // Second pass: Insert all patterns. Most catalog ids are defined in two files; the first
+      // definition the database accepts is the pattern, and only its implementations are used.
+      const definitions = new Map<string, Pattern>();
       this.db.transaction(() => {
         for (const pattern of allPatterns) {
-          const patternInserted = this.insertPattern(pattern);
-          if (patternInserted) {
-            totalPatterns++;
+          if (definitions.has(pattern.id)) continue;
+          try {
+            if (this.insertPattern(pattern)) totalPatterns++;
+            definitions.set(pattern.id, pattern);
+          } catch (error) {
+            this.recordFailure(`Failed to insert pattern ${pattern.id}`, error);
           }
         }
       });
 
-      // Third pass: Insert all implementations. As for the patterns, the first definition of an
-      // id wins; most catalog ids are defined in two files.
-      const implemented = new Set<string>();
+      // Third pass: Insert all implementations
       this.db.transaction(() => {
-        for (const { id, implementations } of allPatterns) {
-          if (implementations === undefined || implemented.has(id)) continue;
-          implemented.add(id);
+        for (const { id, implementations } of definitions.values()) {
           this.listOf(implementations, 'implementations', id).forEach((impl, index) => {
             if (this.insertImplementation(id, index, impl)) totalImplementations++;
           });
@@ -205,49 +206,42 @@ export class PatternSeeder {
     return true;
   }
 
-  /**
-   * Insert a pattern into the database
-   */
+  /** Insert a pattern. False when it exists and `skipExisting` keeps it; a refused row throws. */
   private insertPattern(pattern: Pattern): boolean {
-    try {
-      if (this.config.skipExisting) {
-        const existing = this.db.queryOne<{ id: string }>('SELECT id FROM patterns WHERE id = ?', [
-          pattern.id,
-        ]);
-        if (existing) {
-          return false; // Skip existing
-        }
-      }
-
-      const sql = `
-        INSERT OR REPLACE INTO patterns (
-          id, name, category, description, when_to_use, benefits,
-          drawbacks, use_cases, complexity, tags, examples, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `;
-
-      const params = [
+    if (this.config.skipExisting) {
+      const existing = this.db.queryOne<{ id: string }>('SELECT id FROM patterns WHERE id = ?', [
         pattern.id,
-        pattern.name,
-        pattern.category,
-        pattern.description,
-        JSON.stringify(pattern.when_to_use || []),
-        JSON.stringify(pattern.benefits || []),
-        JSON.stringify(pattern.drawbacks || []),
-        JSON.stringify(pattern.use_cases || []),
-        pattern.complexity,
-        JSON.stringify(pattern.tags || []),
-        pattern.examples ? JSON.stringify(pattern.examples) : null,
-        (pattern.createdAt ? new Date(pattern.createdAt) : new Date()).toISOString(),
-        (pattern.updatedAt ? new Date(pattern.updatedAt) : new Date()).toISOString(),
-      ];
-
-      this.db.execute(sql, params);
-      return true;
-    } catch (error) {
-      this.recordFailure(`Failed to insert pattern ${pattern.id}`, error);
-      return false;
+      ]);
+      if (existing) {
+        return false; // Skip existing
+      }
     }
+
+    const sql = `
+      INSERT OR REPLACE INTO patterns (
+        id, name, category, description, when_to_use, benefits,
+        drawbacks, use_cases, complexity, tags, examples, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+
+    const params = [
+      pattern.id,
+      pattern.name,
+      pattern.category,
+      pattern.description,
+      JSON.stringify(pattern.when_to_use || []),
+      JSON.stringify(pattern.benefits || []),
+      JSON.stringify(pattern.drawbacks || []),
+      JSON.stringify(pattern.use_cases || []),
+      pattern.complexity,
+      JSON.stringify(pattern.tags || []),
+      pattern.examples ? JSON.stringify(pattern.examples) : null,
+      (pattern.createdAt ? new Date(pattern.createdAt) : new Date()).toISOString(),
+      (pattern.updatedAt ? new Date(pattern.updatedAt) : new Date()).toISOString(),
+    ];
+
+    this.db.execute(sql, params);
+    return true;
   }
 
   /**

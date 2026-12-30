@@ -9,14 +9,11 @@ class TestableMigrationManager extends MigrationManager {
     return super.calculateChecksum(content);
   }
 
-  public override async executeMigration(migration: Migration): Promise<void> {
+  public override async executeMigration(migration: Migration) {
     return super.executeMigration(migration);
   }
 
-  public override async executeMigrationWithRetry(
-    migration: Migration,
-    options: MigrationOptions
-  ): Promise<void> {
+  public override async executeMigrationWithRetry(migration: Migration, options: MigrationOptions) {
     return super.executeMigrationWithRetry(migration, options);
   }
 

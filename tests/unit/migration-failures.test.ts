@@ -103,4 +103,18 @@ describe('migration failures (SPEC BR-25)', () => {
     expect(result.success).toBe(false);
     expect(db.query('SELECT * FROM kept')).toEqual([{ id: 7 }]);
   });
+
+  it('a migration that cannot be recorded changes nothing', async () => {
+    write('001_a.sql', 'CREATE TABLE a (id INTEGER);');
+    write('001_b.sql', 'CREATE TABLE b (id INTEGER);'); // same id, so its tracking row is refused
+    const manager = new MigrationManager(db, dir);
+    manager.initialize();
+
+    const result = await manager.migrate({ maxRetries: 1 });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/UNIQUE/);
+    expect(objects()).toContain('a');
+    expect(objects()).not.toContain('b');
+  });
 });

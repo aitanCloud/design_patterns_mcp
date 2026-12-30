@@ -148,4 +148,29 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
     expect(await seed()).toMatchObject({ success: true, totalImplementations: 0 });
     expect(languages()).toEqual([{ language: 'go' }, { language: 'ts' }]);
   });
+
+  it.each([true, false])(
+    'one file defines the whole pattern, implementations included (skipExisting: %s)',
+    async skipExisting => {
+      write('a.json', [pattern('p', { description: 'from a' })]);
+      write('b.json', [
+        pattern('p', { description: 'from b', implementations: [{ language: 'rust' }] }),
+      ]);
+
+      await new PatternSeeder(db, { patternsPath: dir, skipExisting }).seedAll();
+
+      expect(db.query('SELECT description FROM patterns')).toEqual([{ description: 'from a' }]);
+      expect(db.query('SELECT language FROM pattern_implementations')).toEqual([]);
+    }
+  );
+
+  it('a second definition replaces a first one the database refuses', async () => {
+    write('a.json', [pattern('p', { complexity: undefined })]);
+    write('b.json', [pattern('p', { implementations: [{ language: 'rust' }] })]);
+
+    const result = await seed();
+
+    expect(result).toMatchObject({ success: false, totalPatterns: 1, totalImplementations: 1 });
+    expect(seeded()).toEqual(['p']);
+  });
 });

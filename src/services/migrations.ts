@@ -217,8 +217,7 @@ export class MigrationManager {
     try {
       for (const migration of pending) {
         try {
-          await this.executeMigrationWithRetry(migration, options);
-          const record = this.recordMigration(migration);
+          const record = await this.executeMigrationWithRetry(migration, options);
           executed.push(record);
           logger.info('migrations', `Migration executed: ${migration.id} - ${migration.name}`);
 
@@ -273,10 +272,10 @@ export class MigrationManager {
   }
 
   /**
-   * Execute a single migration
+   * Execute a single migration and record it, in one transaction: SQLite DDL is transactional, so
+   * a failure undoes every statement (SPEC BR-25).
    */
-  protected executeMigration(migration: Migration): Promise<void> {
-    // SQLite DDL is transactional, so a failure undoes every statement (SPEC BR-25).
+  protected executeMigration(migration: Migration): Promise<MigrationRecord> {
     return Promise.resolve().then(() =>
       this.db.transaction(() => {
         if (this.isDDLMigration(migration.up)) {
@@ -287,6 +286,7 @@ export class MigrationManager {
         } else {
           this.executeDMLMigration(migration);
         }
+        return this.recordMigration(migration);
       })
     );
   }
@@ -388,8 +388,7 @@ export class MigrationManager {
   }
 
   /**
-   * Whether a table or index of this name exists. A failed lookup throws: answering "no" would let
-   * a rollback drop an existing table (SPEC BR-25).
+   * Whether a table or index of this name exists. A failed lookup throws with its own cause.
    */
   protected objectExists(objectName: string): boolean {
     return (
@@ -444,7 +443,7 @@ export class MigrationManager {
   protected async executeMigrationWithRetry(
     migration: Migration,
     options: MigrationOptions
-  ): Promise<void> {
+  ): Promise<MigrationRecord> {
     const maxRetries = options.maxRetries ?? 3;
     const retryDelay = options.retryDelay ?? 1000;
 
@@ -452,8 +451,7 @@ export class MigrationManager {
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        await this.executeMigration(migration);
-        return; // Success
+        return await this.executeMigration(migration);
       } catch (error) {
         lastError = toError(error);
 
@@ -779,8 +777,7 @@ export class MigrationManager {
           break; // Only process first migration in dry run
         } else {
           // Execute migration
-          await this.executeMigrationWithRetry(migration, options);
-          const record = this.recordMigration(migration);
+          const record = await this.executeMigrationWithRetry(migration, options);
           executed.push(record);
           results.push({ migration: migration.id, success: true });
           logger.info('migrations', `Gradual migration completed: ${migration.id}`);

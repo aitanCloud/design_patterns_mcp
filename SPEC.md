@@ -206,7 +206,7 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   most once a minute; client keys come from HTTP headers and the map only grew. The configured
   "per hour" limit was never enforced and is removed. Pinned by
   `tests/unit/rate-limiter-slots.test.ts`.
-- **BR-25** A migration that fails changes nothing. Each attempt runs in one transaction, so a
+- **BR-25** A migration that fails changes nothing. Each attempt, with its tracking row, runs in one transaction, so a
   failure undoes all of it, a dropped or altered table included. (The old rollback dropped every
   object the migration names, and the migrations re-declare tables `IF NOT EXISTS`, so it dropped
   existing tables with their rows.) `PRAGMA foreign_keys` has no effect inside a transaction, so a
@@ -219,8 +219,10 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   or relationship is logged and listed in `errors` with `success: false`, and the rest is seeded
   (one unparseable file used to lose the whole catalog). A catalog without any pattern is a
   failure too. A well-formed relationship to a pattern that does not exist is only a warning.
-  Files are read in name order, so the first definition of a duplicated id, with its
-  implementations, wins on every file system; seeding again adds no copies. At startup the server
+  Files are read in name order, so the first definition of a duplicated id that the database
+  accepts is the pattern, its implementations included, on every file system. An implementation's
+  id is derived from its pattern and position, so seeding again adds no copy (rows from before
+  2026-12-30 have random ids and are not matched; the catalog has never had any). At startup the server
   stops with the cause when a migration fails or the database holds no pattern after seeding;
   when seeding failed in part it logs an error and starts with what it has. Both results used to
   be ignored. Pinned by `tests/unit/seeder-failures.test.ts` and
