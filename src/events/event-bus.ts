@@ -9,7 +9,7 @@ import { structuredLogger } from '../utils/logger.js';
 /**
  * Base event payload type
  */
-export type EventPayload = string | number | boolean | object | null;
+type EventPayload = string | number | boolean | object | null;
 
 /**
  * Event handler function type

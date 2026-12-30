@@ -118,6 +118,8 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
     ['a relationship without a target', { relationships: [{ type: 'uses' }] }],
     ['implementations that is not a list', { implementations: { language: 'ts' } }],
     ['a null implementation', { implementations: [null] }],
+    ['a list as an implementation', { implementations: [[1]] }],
+    ['an implementation field that is not text', { implementations: [{ code: { a: 1 } }] }],
   ])('%s is reported and costs no pattern', async (_label, extra) => {
     write('p.json', [pattern('bad', extra), pattern('good')]);
 

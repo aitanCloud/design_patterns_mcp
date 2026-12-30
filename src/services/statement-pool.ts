@@ -6,7 +6,7 @@
 
 // Type definitions for sql.js values - using the same as @types/sql.js
 export type SqlValue = string | number | Uint8Array | null;
-export type BindParams = SqlValue[] | Record<string, SqlValue> | null;
+type BindParams = SqlValue[] | Record<string, SqlValue> | null;
 
 // Minimal interface for sql.js Statement (compatible with @types/sql.js)
 export interface SqlJsStatement {

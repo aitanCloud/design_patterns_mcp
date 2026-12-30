@@ -7,7 +7,7 @@
 /**
  * Search strategy types for blended retrieval
  */
-export type SearchStrategyType =
+type SearchStrategyType =
   | 'dense' // Vector embeddings (semantic)
   | 'sparse' // BM25/TF-IDF (keyword)
   | 'hybrid' // Combined dense + sparse

@@ -103,10 +103,10 @@ export class PatternSeeder {
             'implementations',
             pattern.id
           ).filter((entry): entry is RawImplementation => {
-            if (isObject(entry)) return true;
+            if (this.isImplementation(entry)) return true;
             this.recordFailure(
               `Skipping an implementation of pattern ${pattern.id}`,
-              new Error(`expected an object, got ${String(entry)}`)
+              new Error(`expected an object with text fields, got ${JSON.stringify(entry)}`)
             );
             return false;
           });
@@ -198,6 +198,14 @@ export class PatternSeeder {
       new Error(`expected a list, got ${typeof value}`)
     );
     return [];
+  }
+
+  private isImplementation(entry: unknown): entry is RawImplementation {
+    if (!isObject(entry) || Array.isArray(entry)) return false;
+    const { language, approach, code, explanation } = entry;
+    return [language, approach, code, explanation].every(
+      field => field === undefined || field === null || typeof field === 'string'
+    );
   }
 
   /**

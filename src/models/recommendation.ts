@@ -28,7 +28,7 @@ export interface ImplementationGuidance {
 /**
  * Example implementation for a pattern
  */
-export interface ImplementationExample {
+interface ImplementationExample {
   language: string;
   title: string;
   code: string;
@@ -133,4 +133,3 @@ export interface PatternRecommendation {
   /** Timestamp when recommendation was generated */
   createdAt?: Date;
 }
-
