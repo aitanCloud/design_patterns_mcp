@@ -511,3 +511,18 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
   - Review fixes: `bb5e009` BR-23 `/mcp` non-POST is 405 (SDK clients polled GET every
     second); `ac37880` cache-internal helpers un-exported.
   - Docs: `a5d01fd`, `fbc4410` and the commits above update BR-21..BR-23, FR-3, FR-5 and §9.
+- 2026-12-30 (UPG-20261230c587), fifth upgrade cycle, scope: build, start, serve, stop (base
+  `origin/master` f1388b6; gate before: 113 files, 850 passed; after: 118 files, 881 passed, also
+  from a clean `dist/` and database, whose 710 patterns equal the previous build's row for row):
+  - §9 Security: `bun audit fix`, minimatch 11.0.10 / 11.0.13 -> 11.0.25
+    (GHSA-p9q2-3w37-w9wr); bun audit 1 moderate -> 0.
+  - D5 error handling: BR-24 rate limiter, BR-25 migrations, BR-26 seeding and startup, BR-27 CLI
+    exit codes, BR-28 circuit breaker added; BR-18 shutdown order and HTTP drain; FR-5 bad
+    `get_health_status` input. RED: with `src/` of the base and this branch's tests, `pnpm test`
+    is rc=1, 27 failed; restored, rc=0.
+  - Dead code: `src/db/migrations/` (§6); unused methods of `MigrationManager`, `PatternSeeder` and
+    `MCPRateLimiter`; knip's unused exported types in `src/` 77 -> 2 (`CircuitBreakerStats`,
+    `PoolMetrics`, which declaration output needs). tsc and eslint 0 before and after.
+  - Duplicates: the statement split (4 copies) is `splitStatements`, and 20 inline error coercions
+    in the touched files use `toError`, so a thrown non-Error keeps its text (it read
+    "Unknown error"). jscpd 0 clones before and after.
