@@ -206,23 +206,24 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   most once a minute; client keys come from HTTP headers and the map only grew. The configured
   "per hour" limit was never enforced and is removed. Pinned by
   `tests/unit/rate-limiter-slots.test.ts`.
-- **BR-25** A migration that fails changes nothing. Each attempt, with its tracking row, runs in one transaction, so a
-  failure undoes all of it, a dropped or altered table included. (The old rollback dropped every
+- **BR-25** A migration that fails changes nothing. Each attempt, with its tracking row, runs in one
+  transaction, so a failure undoes all of it, a dropped or altered table included. (The old rollback dropped every
   object the migration names, and the migrations re-declare tables `IF NOT EXISTS`, so it dropped
   existing tables with their rows.) `PRAGMA foreign_keys` has no effect inside a transaction, so a
   migration cannot switch it. Every statement of the DOWN section and of the tracking-table SQL
   runs (only the first did, so `rollback` left tables behind and `idx_migrations_executed_at` was
   never created). A migration file that cannot be read fails `migrate()` before anything runs; it
-  used to be left out. Pinned by `tests/unit/migration-failures.test.ts`.
+  used to be left out. So do two files with one id, since the second would never run. Pinned by
+  `tests/unit/migration-failures.test.ts`.
 - **BR-26** Seeding survives a bad catalog entry and reports it. `seedAll` never rejects: a file
   that cannot be read or has an unknown layout, an invalid pattern, or a malformed implementation
   or relationship is logged and listed in `errors` with `success: false`, and the rest is seeded
   (one unparseable file used to lose the whole catalog). A catalog without any pattern is a
   failure too. A well-formed relationship to a pattern that does not exist is only a warning.
   Files are read in name order, so the first definition of a duplicated id that the database
-  accepts is the pattern, its implementations included, on every file system. An implementation's
-  id is derived from its pattern and position, so seeding again adds no copy (rows from before
-  2026-12-30 have random ids and are not matched; the catalog has never had any). At startup the server
+  accepts is the pattern, its implementations included, on every file system. Seeding
+  again leaves an existing pattern as it is, implementations included (it added a second copy of
+  each implementation). At startup the server
   stops with the cause when a migration fails or the database holds no pattern after seeding;
   when seeding failed in part it logs an error and starts with what it has. Both results used to
   be ignored. Pinned by `tests/unit/seeder-failures.test.ts` and
@@ -522,16 +523,17 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     second); `ac37880` cache-internal helpers un-exported.
   - Docs: `a5d01fd`, `fbc4410` and the commits above update BR-21..BR-23, FR-3, FR-5 and §9.
 - 2026-12-30 (UPG-20261230c587), fifth upgrade cycle, scope: build, start, serve, stop (base
-  `origin/master` f1388b6; gate before: 113 files, 850 passed; after: 118 files, 905 passed, also
+  `origin/master` f1388b6; gate before: 113 files, 850 passed; after: 118 files, 907 passed, also
   from a clean `dist/` and database, whose 710 patterns equal the previous build's row for row):
   - §9 Security: `bun audit fix`, minimatch 11.0.10 / 11.0.13 -> 11.0.25
     (GHSA-p9q2-3w37-w9wr); bun audit 1 moderate -> 0.
   - D5 error handling: BR-24 rate limiter, BR-25 migrations, BR-26 seeding and startup, BR-27 CLI
     exit codes, BR-28 circuit breaker added; BR-18 shutdown order and HTTP drain; FR-5 bad
-    `get_health_status` input. RED: with `src/` of the base and this branch's tests, `pnpm test`
-    is rc=1, 49 failed; restored, rc=0. The SIGTERM e2e case and `integrity-check` with `--fix` or
+    `get_health_status` input. RED: with `src/` and `package.json` of the base and this branch's
+    tests, `pnpm test` is rc=1, 51 failed; restored, rc=0. The SIGTERM e2e case and `integrity-check` with `--fix` or
     in a read-only directory pass on the base too: they pin behaviour, they prove no fix.
-    Review fixes in `c26d6a9` (19 tests RED before it) and `4a9c713` (3 RED before it): skipped catalog entries reported,
+    Review fixes in `c26d6a9` (19 tests RED before it), `4a9c713` and `29f2a62` (3 RED each):
+    skipped catalog entries reported,
     migrations and embedding rebuilds atomic, `db:setup` exit code, drain under a short limit.
   - Dead code: `src/db/migrations/` (§6); unused methods of `MigrationManager`, `PatternSeeder` and
     `MCPRateLimiter`; knip's unused exported types in `src/` 77 -> 2 (`CircuitBreakerStats`,
