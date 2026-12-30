@@ -94,4 +94,58 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
       description: 'from a',
     });
   });
+
+  it.each([
+    ['a file with an unknown layout', { items: [] }],
+    ['a pattern without its required fields', [{ id: 'incomplete' }]],
+    ['an entry that is not an object', [null]],
+  ])('%s is reported and the rest is still seeded', async (_label, content) => {
+    write('a-bad.json', content);
+    write('b-good.json', [pattern('good')]);
+
+    const result = await seed();
+
+    expect(seeded()).toEqual(['good']);
+    expect(result.success).toBe(false);
+    expect(result.errors).toEqual([expect.stringContaining('a-bad.json')]);
+  });
+
+  it.each([
+    ['relatedPatterns that is not a list', { relatedPatterns: { x: 1 } }],
+    ['a null relatedPatterns entry', { relatedPatterns: [null] }],
+    ['relationships that is not a list', { relationships: 5 }],
+    ['a null relationship', { relationships: [null] }],
+    ['a relationship without a target', { relationships: [{ type: 'uses' }] }],
+    ['implementations that is not a list', { implementations: { language: 'ts' } }],
+    ['a null implementation', { implementations: [null] }],
+  ])('%s is reported and costs no pattern', async (_label, extra) => {
+    write('p.json', [pattern('bad', extra), pattern('good')]);
+
+    const result = await seed();
+
+    expect(seeded()).toEqual(['bad', 'good']);
+    expect(result.success).toBe(false);
+    expect(result.errors).toEqual([expect.stringMatching(/\bbad\b/)]);
+  });
+
+  it.each([
+    ['no catalog files', undefined],
+    ['an empty catalog file', []],
+  ])('%s is a failure naming the directory', async (_label, content) => {
+    if (content) write('p.json', content);
+    const result = await seed();
+    expect(result.success).toBe(false);
+    expect(result.errors).toEqual([expect.stringContaining(dir)]);
+  });
+
+  it('seeding again adds no second copy of an implementation; the first definition wins', async () => {
+    write('a.json', [pattern('p', { implementations: [{ language: 'ts' }, { language: 'go' }] })]);
+    write('b.json', [pattern('p', { implementations: [{ language: 'rust' }] })]);
+    const languages = () =>
+      db.query('SELECT language FROM pattern_implementations ORDER BY language');
+
+    expect(await seed()).toMatchObject({ success: true, totalImplementations: 2 });
+    expect(await seed()).toMatchObject({ success: true, totalImplementations: 0 });
+    expect(languages()).toEqual([{ language: 'go' }, { language: 'ts' }]);
+  });
 });

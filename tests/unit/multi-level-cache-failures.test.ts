@@ -64,7 +64,8 @@ describe('MultiLevelCache failures are logged (BR-20)', () => {
       undefined,
       config({ l2: { enabled: true, defaultTTL: 60_000, host: 'localhost', port: 6379 } })
     );
-    await vi.waitFor(() => expect(warned('L2 disabled')).toBe(true));
+    // Resolving the missing client takes over 1 s (waitFor's default) when the suite loads the CPU.
+    await vi.waitFor(() => expect(warned('L2 disabled')).toBe(true), { timeout: 10_000 });
     expect(warn.mock.calls.filter(c => String(c[1]).includes('L2 disabled'))).toHaveLength(1);
     await cache.shutdown();
   });

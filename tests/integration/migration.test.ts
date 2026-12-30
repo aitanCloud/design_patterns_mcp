@@ -446,73 +446,42 @@ describe('Database Migration', () => {
     });
 
     it('should handle DDL migration retry with rollback', async () => {
-      let attemptCount = 0;
       const uniqueId = Date.now();
+      const table = `retry_test_table_${uniqueId}`;
+      const dependency = `retry_dependency_${uniqueId}`;
+      const exists = (name: string) => testMigrationManager.objectExists(name);
 
+      // The second statement fails until the table it indexes exists.
       const testMigration: Migration = {
         id: `999_test_retry_${uniqueId}`,
         name: 'Test Retry with Rollback',
-        up: `CREATE TABLE retry_test_table_${uniqueId} (id INTEGER PRIMARY KEY, name TEXT);`,
-        down: `DROP TABLE retry_test_table_${uniqueId};`,
+        up: `CREATE TABLE ${table} (id INTEGER PRIMARY KEY, name TEXT); CREATE INDEX idx_${table} ON ${dependency}(id);`,
+        down: `DROP TABLE ${table};`,
         createdAt: new Date(),
       };
 
-      // Mock the executeMigration to fail twice then succeed
-      // Since we are using a subclass, we can spy on the method directly
+      const execute = testMigrationManager.executeMigration.bind(testMigrationManager);
+      const leftOver: boolean[] = [];
       const spy = vi
         .spyOn(testMigrationManager, 'executeMigration')
         .mockImplementation((migration: Migration) => {
-          attemptCount++;
-          if (attemptCount < 3) {
-            // Create partial state then fail (to simulate failure during execution)
-            // In a real scenario, this would be an error during DB execution
-            testDbManager.execDDL(
-              `CREATE TABLE IF NOT EXISTS retry_test_table_${uniqueId} (id INTEGER PRIMARY KEY);`
-            );
-            return Promise.reject(new Error('Simulated failure'));
+          leftOver.push(exists(table));
+          if (leftOver.length === 3) {
+            testDbManager.execDDL(`CREATE TABLE ${dependency} (id INTEGER);`);
           }
-
-          // On third attempt, we perform the actual success logic
-          // We need to call the REAL super method.
-          // But vi.spyOn mocks it.
-          // We can use mockRestore inside, or use .mockImplementation calls.
-          // Actually, since we are inside the mock, we can't easily call "super".
-          // Instead, let's look at how the original test was doing it.
-          // The original test was hacking Object.defineProperty.
-
-          // Alternative: Don't spy. Just override the method on the instance, which is now public/writable effectively via the subclass if we wanted to,
-          // OR simply use the fact that we can access it.
-
-          // Let's rely on the original logic but adapted for the subclass.
-          // But wait, the original logic used Object.defineProperty because it was a method on the instance.
-          // We can do the same here, or better yet, since it's a test class, we can just assign to it if it's writable, or use vi.spyOn properly.
-
-          // Let's implement the "success" part by actually running the DDL:
-          testDbManager.execDDL(migration.up);
-          return Promise.resolve();
+          return execute(migration);
         });
-
-      // Wait, executeMigration is what calls DDL.
-      // If we mock it, we replace it.
-
-      // Let's try a different approach for this specific test to avoid complexity.
-      // We want `executeMigrationWithRetry` to call our `executeMigration`.
-      // `executeMigrationWithRetry` calls `this.executeMigration`.
-
-      // If we spy on `testMigrationManager.executeMigration`, `executeMigrationWithRetry` will call the spy.
 
       await testMigrationManager.executeMigrationWithRetry(testMigration, {
         maxRetries: 3,
+        retryDelay: 1,
       });
 
       expect(spy).toHaveBeenCalledTimes(3);
-
-      // Verify final state
-      const tables = testDbManager.query<TableName>(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name='retry_test_table_${uniqueId}'`
-      );
-      expect(tables.length).toBe(1);
-      expect(attemptCount).toBe(3);
+      // Each failed attempt undid the table it had created before failing.
+      expect(leftOver).toEqual([false, false, false]);
+      expect(exists(table)).toBe(true);
+      expect(exists(`idx_${table}`)).toBe(true);
     });
   });
 });

@@ -24,18 +24,17 @@ interface HttpTransportOptions {
   logger: Logger;
   healthCacheTtlMs?: number;
   healthCache?: HealthCache;
+  /** How long `stop()` waits for running requests. */
+  drainTimeoutMs: number;
 }
 
 export interface HttpServerHandle {
-  /** Refuse new connections and wait for running requests, at most HTTP_DRAIN_TIMEOUT_MS. */
+  /** Refuse new connections and wait for running requests, at most `drainTimeoutMs`. */
   stop(): Promise<void>;
 }
 
-/** Well inside the 10 s shutdown limit, which must also cover writing the database (BR-18). */
-const HTTP_DRAIN_TIMEOUT_MS = 3000;
-
 export function startHttpServer(options: HttpTransportOptions): Promise<HttpServerHandle> {
-  const { config, createMcpServer, healthService, logger } = options;
+  const { config, createMcpServer, healthService, logger, drainTimeoutMs } = options;
   const port = config.httpPort ?? 3000;
   const hostname = config.httpBindHost ?? '127.0.0.1';
   const healthPath = config.healthCheckPath ?? '/health';
@@ -146,14 +145,14 @@ export function startHttpServer(options: HttpTransportOptions): Promise<HttpServ
     async stop(): Promise<void> {
       let timer: NodeJS.Timeout | undefined;
       const drainTimeout = new Promise<'timeout'>(resolve => {
-        timer = setTimeout(() => resolve('timeout'), HTTP_DRAIN_TIMEOUT_MS);
+        timer = setTimeout(() => resolve('timeout'), drainTimeoutMs);
       });
       try {
         const drained = httpServer.stop().then(() => 'drained' as const);
         if ((await Promise.race([drained, drainTimeout])) === 'timeout') {
           logger.warn(
             'http-transport',
-            `Requests still running after ${HTTP_DRAIN_TIMEOUT_MS} ms, closing their connections`
+            `Requests still running after ${drainTimeoutMs} ms, closing their connections`
           );
           // Not awaited: a connection that will not close must not hold up the database write.
           httpServer.stop(true).catch((error: unknown) => {

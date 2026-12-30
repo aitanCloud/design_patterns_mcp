@@ -537,11 +537,11 @@ class DesignPatternsMCPServer {
    */
   private async seedPatterns(): Promise<void> {
     const seeding = await this.patternSeeder.seedAll();
-    if (seeding.success) return;
-    const failure = new Error(seeding.errors.join('; '));
+    const failure = new Error(seeding.errors.join('; ') || seeding.message);
     if (this.countPatterns() === 0) {
       throw new Error(`No patterns to serve. ${seeding.message}`, { cause: failure });
     }
+    if (seeding.success) return;
     this.logger.error('mcp-server', `Starting without some patterns. ${seeding.message}`, failure);
   }
 
@@ -562,6 +562,11 @@ class DesignPatternsMCPServer {
       healthService: this.healthCheckService,
       logger: this.logger,
       healthCacheTtlMs: this.config.healthCacheTtlMs,
+      // At most half the shutdown limit: the rest is for writing the database (SPEC BR-18).
+      drainTimeoutMs: Math.min(
+        MAX_HTTP_DRAIN_MS,
+        parseShutdownTimeoutMs(process.env.SHUTDOWN_TIMEOUT_MS) / 2
+      ),
     });
   }
 
@@ -641,6 +646,7 @@ async function main(): Promise<void> {
 }
 
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
+const MAX_HTTP_DRAIN_MS = 3000;
 
 /**
  * Reads SHUTDOWN_TIMEOUT_MS (SPEC BR-18): a positive integer number of milliseconds. Unset or

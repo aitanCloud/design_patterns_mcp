@@ -523,17 +523,7 @@ export class DatabaseManager {
     const startTime = Date.now();
 
     try {
-      // Execute DDL directly - split into individual statements
-      const statements = sql
-        .split(';')
-        .map(s => s.trim())
-        .filter(s => s.length > 0);
-
-      for (const statement of statements) {
-        if (statement.length > 0) {
-          this.db.exec(statement);
-        }
-      }
+      this.db.exec(sql); // runs every statement in `sql`
 
       const executionTime = Date.now() - startTime;
       this.updateQueryMetrics(sql, executionTime);

@@ -26,6 +26,7 @@ const originalBun = g.Bun;
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   g.Bun = originalBun;
 });
 
@@ -51,6 +52,17 @@ describe('startup failures (SPEC BR-26)', () => {
       errors: ['no catalog'],
     });
     await expect(createDesignPatternsServer(config).initialize()).rejects.toThrow(/no catalog/);
+  });
+
+  it('no patterns in the database stops startup even when seeding reports success', async () => {
+    vi.spyOn(PatternSeeder.prototype, 'seedAll').mockResolvedValue({
+      success: true,
+      message: 'Successfully seeded 0 patterns',
+      errors: [],
+    });
+    await expect(createDesignPatternsServer(config).initialize()).rejects.toThrow(
+      /No patterns to serve/
+    );
   });
 
   it('failed seeding of some patterns is logged and the server still starts', async () => {
@@ -114,6 +126,20 @@ describe('stop() (SPEC BR-18)', () => {
     expect(calls).toEqual([undefined, true]);
     expect(close).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith('http-transport', expect.stringContaining('3000 ms'));
+  });
+
+  it('a short SHUTDOWN_TIMEOUT_MS shortens the drain, leaving time to save the database', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('SHUTDOWN_TIMEOUT_MS', '2000');
+    serveWith(force => (force ? Promise.resolve() : new Promise<void>(() => undefined)));
+    const close = vi.spyOn(DatabaseManager.prototype, 'close').mockResolvedValue();
+    const server = createDesignPatternsServer(config);
+    await server.startHttp();
+
+    const stopped = server.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(close).toHaveBeenCalledTimes(1);
+    await stopped;
   });
 
   it('a failed HTTP stop is reported, and the database is still closed', async () => {

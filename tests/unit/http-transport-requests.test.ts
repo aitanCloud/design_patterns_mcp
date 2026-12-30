@@ -61,7 +61,12 @@ describe('HTTP transport requests (SPEC BR-23)', () => {
   it('answers sequential and concurrent requests, one MCP server per request', async () => {
     const serve = captureServe();
     const createMcpServer = vi.fn(toolServer);
-    await startHttpServer({ config, createMcpServer, logger: logger as never });
+    await startHttpServer({
+      config,
+      createMcpServer,
+      logger: logger as never,
+      drainTimeoutMs: 1000,
+    });
     const { fetch } = serve.options();
 
     const sequential = [await fetch(listTools(1)), await fetch(listTools(2))];
@@ -79,7 +84,12 @@ describe('HTTP transport requests (SPEC BR-23)', () => {
     async method => {
       const serve = captureServe();
       const createMcpServer = vi.fn(toolServer);
-      await startHttpServer({ config, createMcpServer, logger: logger as never });
+      await startHttpServer({
+        config,
+        createMcpServer,
+        logger: logger as never,
+        drainTimeoutMs: 1000,
+      });
       const { fetch } = serve.options();
 
       const res = await fetch(
@@ -107,6 +117,7 @@ describe('HTTP transport requests (SPEC BR-23)', () => {
         throw new Error('server factory broke');
       },
       logger: logger as never,
+      drainTimeoutMs: 1000,
     });
     const { fetch, error, development } = serve.options();
     expect(development).toBe(false);

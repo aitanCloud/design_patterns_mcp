@@ -17,8 +17,10 @@ import os from 'os';
 import path from 'path';
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GenerateEmbeddingsCommand } from '../../src/cli/commands/generate-embeddings-command.js';
 import { MigrateCommand } from '../../src/cli/commands/migrate-command.js';
 import { SeedCommand } from '../../src/cli/commands/seed-command.js';
+import { EmbeddingStrategyFactory } from '../../src/factories/embedding-factory.js';
 import { MigrationManager } from '../../src/services/migrations.js';
 import { PatternSeeder } from '../../src/services/pattern-seeder.js';
 
@@ -130,4 +132,70 @@ describe('CLI failures (SPEC BR-27)', () => {
     expect(result.stderr).toContain(`Database file does not exist: ${missing}`);
     expect(existsSync(missing)).toBe(false);
   }, 60_000);
+
+  it('integrity-check without --fix only reads: it works in a read-only directory', () => {
+    const before = readFileSync(target);
+    chmodSync(dir, 0o555);
+    try {
+      const result = integrityCheck(['--json']);
+      expect(result.status, result.stderr).toBe(0);
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+    expect(readFileSync(target).equals(before)).toBe(true);
+  }, 60_000);
+
+  it.each([
+    ['the model fails part-way', () => Promise.reject(new Error('model crashed'))],
+    ['a vector has the wrong size', () => Promise.resolve({ values: [1, 2, 3] })],
+  ])(
+    'generate-embeddings keeps the saved embeddings when %s',
+    async (_label, later) => {
+      const SQL = await initSqlJs();
+      const seedDb = new SQL.Database(readFileSync(target));
+      seedDb.run('DELETE FROM pattern_embeddings');
+      seedDb.run(
+        "INSERT INTO pattern_embeddings (pattern_id, embedding, model, strategy, dimensions) SELECT id, '[0.5]', 'old', 'semantic', 1 FROM patterns LIMIT 5"
+      );
+      writeFileSync(target, seedDb.export());
+      seedDb.close();
+
+      let calls = 0;
+      const good = { values: new Array<number>(384).fill(0.1) };
+      vi.spyOn(EmbeddingStrategyFactory.getInstance(), 'createStrategy').mockResolvedValue({
+        generateEmbedding: () => (++calls < 15 ? Promise.resolve(good) : later()),
+      } as never);
+
+      await expect(new GenerateEmbeddingsCommand().execute()).rejects.toThrow(
+        /model crashed|dimensions mismatch/
+      );
+
+      const after = new SQL.Database(readFileSync(target));
+      const rows = after.exec('SELECT model, COUNT(*) FROM pattern_embeddings GROUP BY model');
+      after.close();
+      expect(rows[0]?.values).toEqual([['old', 5]]);
+    },
+    60_000
+  );
+
+  it('db:setup stops at the first failing step and exits with its failure', () => {
+    const { scripts } = JSON.parse(
+      readFileSync(path.join(projectRoot, 'package.json'), 'utf8')
+    ) as { scripts: Record<string, string> };
+    const bin = path.join(dir, 'bin');
+    mkdirSync(bin);
+    // A stand-in `bun` that records the step and fails the seed.
+    writeFileSync(
+      path.join(bin, 'bun'),
+      `#!/bin/sh\necho "$2" >> "${dir}/steps"\n[ "$2" != seed ]\n`,
+      { mode: 0o755 }
+    );
+    const result = spawnSync('sh', ['-c', scripts['db:setup']], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+    expect(result.status).toBe(1);
+    expect(readFileSync(path.join(dir, 'steps'), 'utf8')).toBe('build\nmigrate\nseed\n');
+  });
 });

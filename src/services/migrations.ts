@@ -276,18 +276,19 @@ export class MigrationManager {
    * Execute a single migration
    */
   protected executeMigration(migration: Migration): Promise<void> {
-    return Promise.resolve().then(() => {
-      if (this.isDDLMigration(migration.up)) {
-        // DDL statements cannot be prepared and reused like DML statements
-        this.executeDDLMigration(migration);
-        // Ensure tables/indexes were actually created
-        this.validateDDLMigration(migration);
-      } else {
-        this.db.transaction(() => {
+    // SQLite DDL is transactional, so a failure undoes every statement (SPEC BR-25).
+    return Promise.resolve().then(() =>
+      this.db.transaction(() => {
+        if (this.isDDLMigration(migration.up)) {
+          // DDL statements cannot be prepared and reused like DML statements
+          this.executeDDLMigration(migration);
+          // Ensure tables/indexes were actually created
+          this.validateDDLMigration(migration);
+        } else {
           this.executeDMLMigration(migration);
-        });
-      }
-    });
+        }
+      })
+    );
   }
 
   /**
@@ -405,56 +406,6 @@ export class MigrationManager {
   }
 
   /**
-   * Undo a failed DDL migration: drop what it created, in reverse order. `existing` names the
-   * objects that were there before it ran; those are never dropped, since the migrations
-   * re-declare tables with IF NOT EXISTS and dropping one loses its data (SPEC BR-25).
-   */
-  private rollbackDDLMigration(migration: Migration, existing: ReadonlySet<string>): void {
-    const createdObjects = this.createdObjectNames(migration).filter(name => !existing.has(name));
-
-    // Attempt to drop created objects in reverse order
-    for (const objectName of createdObjects.reverse()) {
-      try {
-        if (this.objectExists(objectName)) {
-          this.dropObject(objectName);
-          logger.info(
-            'migrations',
-            `Rolled back object '${objectName}' from migration ${migration.id}`
-          );
-        }
-      } catch (error) {
-        logger.warn('migrations', `Failed to rollback object '${objectName}'`, toError(error));
-        // Continue with other objects
-      }
-    }
-  }
-
-  /**
-   * Drop database object
-   */
-  private dropObject(objectName: string): void {
-    try {
-      // Check if it's a table
-      const tableCheck = this.db.query<{ type: string }>(
-        'SELECT type FROM sqlite_master WHERE name=?',
-        [objectName]
-      );
-
-      if (tableCheck.length > 0) {
-        const type = tableCheck[0].type;
-        if (type === 'table') {
-          this.db.execDDL(`DROP TABLE IF EXISTS ${objectName}`);
-        } else if (type === 'index') {
-          this.db.execDDL(`DROP INDEX IF EXISTS ${objectName}`);
-        }
-      }
-    } catch (error) {
-      logger.error('migrations', `Failed to drop object '${objectName}'`, toError(error));
-      throw error;
-    }
-  }
-
-  /**
    * Execute DML migration in transaction
    */
   private executeDMLMigration(migration: Migration): void {
@@ -497,9 +448,6 @@ export class MigrationManager {
     const maxRetries = options.maxRetries ?? 3;
     const retryDelay = options.retryDelay ?? 1000;
 
-    const existing = new Set(
-      this.createdObjectNames(migration).filter(name => this.objectExists(name))
-    );
     let lastError: Error | null = null;
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -508,20 +456,6 @@ export class MigrationManager {
         return; // Success
       } catch (error) {
         lastError = toError(error);
-
-        // Attempt rollback for DDL migrations on failure
-        if (this.isDDLMigration(migration.up)) {
-          try {
-            this.rollbackDDLMigration(migration, existing);
-            logger.info('migrations', `Rolled back DDL migration ${migration.id} after failure`);
-          } catch (rollbackError) {
-            logger.error(
-              'migrations',
-              `Failed to rollback migration ${migration.id}`,
-              toError(rollbackError)
-            );
-          }
-        }
 
         if (attempt < maxRetries) {
           logger.warn(

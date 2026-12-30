@@ -64,8 +64,7 @@ export class PatternSeeder {
       const allPatterns: Pattern[] = [];
       const allRelationships: Array<{
         sourceId: string;
-        relationship: string | RawRelationship;
-        filename: string;
+        relationship: unknown;
       }> = [];
 
       for (const file of patternFiles) {
@@ -74,19 +73,23 @@ export class PatternSeeder {
 
         const patternsList = extractPatternEntries(loadedData);
         if (!patternsList) {
-          logger.warn('pattern-seeder', `Skipping invalid pattern file: ${file}`);
+          this.recordFailure(
+            `Skipping pattern file ${file}`,
+            new Error('expected a list of patterns, { "patterns": [...] } or one pattern')
+          );
           continue;
         }
 
         for (const pattern of patternsList) {
+          const schemaResult = validatePattern(pattern);
           if (!this.isValidPattern(pattern)) {
-            logger.warn('pattern-seeder', `Skipping invalid pattern in file ${file}`, {
-              patternData: String(pattern),
-            });
+            this.recordFailure(
+              `Skipping invalid pattern in file ${file}`,
+              new Error(schemaResult.errors.map(e => e.message).join(', '))
+            );
             continue;
           }
 
-          const schemaResult = validatePattern(pattern);
           if (!schemaResult.valid) {
             logger.warn('pattern-seeder', `Schema validation warnings in file ${file}`, {
               errors: schemaResult.errors.map(e => `${e.field}: ${e.message}`),
@@ -94,39 +97,24 @@ export class PatternSeeder {
             });
           }
 
-          const typedPattern = pattern;
-          allPatterns.push(typedPattern);
+          allPatterns.push(pattern);
 
-          // Collect relationships for later insertion
-          const relatedPatterns = typedPattern.relatedPatterns ?? typedPattern.related_patterns;
-          const relationships = typedPattern.relationships;
-
-          // Process legacy relatedPatterns format
-          if (relatedPatterns) {
-            for (const rel of relatedPatterns) {
-              // Handle potential Pattern object in relatedPatterns (if it was fully resolved in JSON) or string ID
-              const relValue = typeof rel === 'string' ? rel : rel.id || rel.name;
-              if (relValue) {
-                allRelationships.push({
-                  sourceId: typedPattern.id,
-                  relationship: relValue,
-                  filename: file,
-                });
-              }
-            }
+          // Legacy relatedPatterns format: a name or id, or a whole pattern object
+          const related = pattern.relatedPatterns ?? pattern.related_patterns;
+          for (const rel of this.listOf(related, 'relatedPatterns', pattern.id)) {
+            const target = isObject(rel) ? (rel.id ?? rel.name) : rel;
+            allRelationships.push({ sourceId: pattern.id, relationship: target });
           }
 
-          // Process new relationships format
-          if (relationships) {
-            for (const rel of relationships) {
-              allRelationships.push({
-                sourceId: typedPattern.id,
-                relationship: rel,
-                filename: file,
-              });
-            }
+          // New relationships format
+          for (const rel of this.listOf(pattern.relationships, 'relationships', pattern.id)) {
+            allRelationships.push({ sourceId: pattern.id, relationship: rel });
           }
         }
+      }
+
+      if (allPatterns.length === 0) {
+        throw new Error(`No patterns found in ${this.config.patternsPath}`);
       }
 
       // Second pass: Insert all patterns
@@ -139,37 +127,23 @@ export class PatternSeeder {
         }
       });
 
-      // Third pass: Insert all implementations
+      // Third pass: Insert all implementations. As for the patterns, the first definition of an
+      // id wins; most catalog ids are defined in two files.
+      const implemented = new Set<string>();
       this.db.transaction(() => {
-        for (const pattern of allPatterns) {
-          if (pattern.implementations) {
-            for (const impl of pattern.implementations) {
-              const implInserted = this.insertImplementation(pattern.id, impl);
-              if (implInserted) {
-                totalImplementations++;
-              }
-            }
-          }
+        for (const { id, implementations } of allPatterns) {
+          if (implementations === undefined || implemented.has(id)) continue;
+          implemented.add(id);
+          this.listOf(implementations, 'implementations', id).forEach((impl, index) => {
+            if (this.insertImplementation(id, index, impl)) totalImplementations++;
+          });
         }
       });
 
       // Fourth pass: Insert all relationships (after all patterns exist)
       this.db.transaction(() => {
         for (const { sourceId, relationship } of allRelationships) {
-          // Handle both string and object formats for relationships
-          if (typeof relationship === 'string') {
-            // String format: relationship is the target pattern name
-            const relInserted = this.insertRelationship(sourceId, relationship);
-            if (relInserted) {
-              totalRelationships++;
-            }
-          } else if (relationship && typeof relationship === 'object') {
-            // Object format: pass the relationship object
-            const relInserted = this.insertRelationship(sourceId, relationship);
-            if (relInserted) {
-              totalRelationships++;
-            }
-          }
+          if (this.insertRelationship(sourceId, relationship)) totalRelationships++;
         }
       });
 
@@ -200,6 +174,17 @@ export class PatternSeeder {
     const cause = toError(error);
     logger.error('pattern-seeder', what, cause);
     this.errors.push(`${what}: ${cause.message}`);
+  }
+
+  /** A pattern's optional list field; a value that is not a list is recorded as a failure. */
+  private listOf(value: unknown, field: string, patternId: string): unknown[] {
+    if (value === undefined || value === null) return [];
+    if (Array.isArray(value)) return value as unknown[];
+    this.recordFailure(
+      `Skipping ${field} of pattern ${patternId}`,
+      new Error(`expected a list, got ${typeof value}`)
+    );
+    return [];
   }
 
   /**
@@ -266,10 +251,21 @@ export class PatternSeeder {
   }
 
   /**
-   * Insert a pattern implementation
+   * Insert the pattern's implementation number `index`. The id is derived from both, so seeding
+   * again finds the same row instead of adding a copy.
    */
-  private insertImplementation(patternId: string, implementation: RawImplementation): boolean {
+  private insertImplementation(patternId: string, index: number, entry: unknown): boolean {
     try {
+      if (!isObject(entry)) throw new Error(`expected an object, got ${String(entry)}`);
+      const implementation: RawImplementation = entry;
+      const id = `${patternId}:implementation:${index}`;
+      if (
+        this.config.skipExisting &&
+        this.db.queryOne('SELECT id FROM pattern_implementations WHERE id = ?', [id])
+      ) {
+        return false;
+      }
+
       const sql = `
         INSERT OR REPLACE INTO pattern_implementations (
           id, pattern_id, language, approach, code, explanation,
@@ -278,7 +274,7 @@ export class PatternSeeder {
       `;
 
       const params = [
-        crypto.randomUUID(),
+        id,
         patternId,
         implementation.language ?? 'unknown',
         implementation.approach ?? 'default',
@@ -299,41 +295,33 @@ export class PatternSeeder {
   /**
    * Insert a pattern relationship
    */
-  private insertRelationship(
-    sourcePatternId: string,
-    relationship: string | RawRelationship
-  ): boolean {
+  private insertRelationship(sourcePatternId: string, entry: unknown): boolean {
     try {
-      let targetPatternId: string;
+      let targetPatternId: string | undefined;
       let type: string;
       let strength: number;
       let description: string;
 
       // Handle different relationship formats
-      if (typeof relationship === 'string') {
-        // Legacy format: relationship is target pattern name
-        targetPatternId = relationship;
+      if (typeof entry === 'string') {
+        // Legacy format: the entry is the target pattern's name or id
+        targetPatternId = entry;
         type = 'related';
         strength = 1.0;
-        description = `Related to ${relationship}`;
-      } else if (relationship && typeof relationship === 'object') {
-        // New format: relationship is an object
+        description = `Related to ${entry}`;
+      } else if (isObject(entry)) {
+        // New format: the entry is an object
+        const relationship: RawRelationship = entry;
         targetPatternId =
           relationship.targetPatternId ??
           relationship.target_pattern_id ??
           relationship.patternId ??
-          relationship.name ??
-          'unknown';
+          relationship.name;
         type = relationship.type ?? 'related';
         strength = relationship.strength ?? 1.0;
-        description = relationship.description ?? `Related to ${targetPatternId}`;
+        description = relationship.description ?? `Related to ${String(targetPatternId)}`;
       } else {
-        logger.warn(
-          'pattern-seeder',
-          `Invalid relationship format for pattern ${sourcePatternId}`,
-          { relationship: String(relationship) }
-        );
-        return false;
+        throw new Error(`expected a pattern name, id or object, got ${String(entry)}`);
       }
 
       // Find target pattern ID by name if needed
@@ -373,10 +361,7 @@ export class PatternSeeder {
           }
         }
       } else {
-        logger.warn('pattern-seeder', `Invalid targetPatternId for pattern ${sourcePatternId}`, {
-          targetPatternId: String(targetPatternId),
-        });
-        return false;
+        throw new Error(`no target pattern in ${JSON.stringify(entry)}`);
       }
 
       // Check if relationship already exists

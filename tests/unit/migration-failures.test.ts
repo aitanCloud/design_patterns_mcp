@@ -85,4 +85,22 @@ describe('migration failures (SPEC BR-25)', () => {
     await expect(manager.migrate()).rejects.toThrow(/002_unreadable\.sql/);
     expect(objects()).not.toContain('base');
   });
+
+  it('undoes everything a failed migration did, a dropped table included', async () => {
+    write('001_base.sql', 'CREATE TABLE kept (id INTEGER PRIMARY KEY);');
+    const manager = new MigrationManager(db, dir);
+    manager.initialize();
+    await manager.migrate();
+    db.execute('INSERT INTO kept (id) VALUES (7)');
+
+    write(
+      '002_broken.sql',
+      'ALTER TABLE kept ADD COLUMN extra TEXT;\nDROP TABLE kept;\n' +
+        'CREATE INDEX idx_bad ON missing_table(id);'
+    );
+    const result = await manager.migrate({ maxRetries: 2, retryDelay: 1 });
+
+    expect(result.success).toBe(false);
+    expect(db.query('SELECT * FROM kept')).toEqual([{ id: 7 }]);
+  });
 });

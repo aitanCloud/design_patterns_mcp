@@ -48,7 +48,7 @@
     "lint": "eslint src tests",
     "lint:fix": "eslint src tests --fix",
     "typecheck": "tsc --noEmit",
-    "db:setup": "bun run build && bun run migrate && bun run seed && bun run generate-embeddings && bun run setup-relationships && rm :memory:* 2>/dev/null || true",
+    "db:setup": "bun run build && bun run migrate && bun run seed && bun run generate-embeddings && bun run setup-relationships",
     "migrate": "bun run build && bun dist/cli/migrate.js",
     "seed": "bun run build && bun dist/cli/seed.js",
     "setup-relationships": "bun run build && bun dist/cli/setup-relationships.js",

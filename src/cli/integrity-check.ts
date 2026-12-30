@@ -25,7 +25,7 @@ async function main(): Promise<boolean> {
 
   const db = new DatabaseManager({
     filename: resolveDatabasePathFromEnv(),
-    options: { fileMustExist: true },
+    options: { fileMustExist: true, readonly: !options.fix },
   });
   await db.initialize();
 
@@ -33,7 +33,7 @@ async function main(): Promise<boolean> {
     if (options.schemaCheck && !runSchemaValidation(options)) return false;
     return await runIntegrityCheck(db, options);
   } finally {
-    // Writes the file back, which is what saves a --fix.
+    // With --fix this writes the file back, which is what saves the repair.
     await db.close();
   }
 }

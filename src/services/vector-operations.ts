@@ -670,19 +670,6 @@ export class VectorOperationsService {
   }
 
   /**
-   * Batch store embeddings
-   */
-  storeEmbeddingsBatch(embeddings: Array<{ patternId: string; embedding: number[] }>): void {
-    this.db.transaction(() => {
-      for (const { patternId, embedding } of embeddings) {
-        this.storeEmbedding(patternId, embedding);
-      }
-    });
-
-    logger.info('vector-operations', `Stored ${embeddings.length} embeddings in batch`);
-  }
-
-  /**
    * Get vector statistics
    */
   getStats(): VectorStats {
@@ -732,13 +719,11 @@ export class VectorOperationsService {
   }
 
   /**
-   * Rebuild embeddings from patterns
+   * Rebuild embeddings from patterns. The saved embeddings are replaced in one transaction, once
+   * every new one exists, so a failure at any point keeps them (SPEC BR-27).
    */
   async rebuildEmbeddings(generateEmbeddingFn: (text: string) => Promise<number[]>): Promise<void> {
     try {
-      // Clear existing embeddings
-      this.clearAll();
-
       // Get all patterns
       const patterns = this.db.query<{ id: string; name: string; description: string }>(
         'SELECT id, name, description FROM patterns'
@@ -754,15 +739,17 @@ export class VectorOperationsService {
         embeddings.push({ patternId: pattern.id, embedding });
       }
 
-      // Store in batches
-      const batchSize = 10;
-      for (let i = 0; i < embeddings.length; i += batchSize) {
-        const batch = embeddings.slice(i, i + batchSize);
-        this.storeEmbeddingsBatch(batch);
-      }
+      this.db.transaction(() => {
+        this.clearAll();
+        for (const { patternId, embedding } of embeddings) {
+          this.storeEmbedding(patternId, embedding);
+        }
+      });
 
       logger.info('vector-operations', `Rebuilt embeddings for ${embeddings.length} patterns`);
     } catch (error) {
+      // The cache may hold vectors from the undone transaction.
+      this.embeddingCache.clear();
       logger.error('vector-operations', 'Failed to rebuild embeddings', toError(error));
       throw error;
     }

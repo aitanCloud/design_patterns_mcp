@@ -142,7 +142,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   database close or transport close cannot keep the process alive. A trigger that arrives while
   a shutdown runs is logged as a warning and does not run `stop` again. Pinned by
   `tests/unit/server-entrypoint.test.ts`. `stop` first stops the HTTP listener (running requests
-  get 3 s to finish, then their connections are closed and that is logged), then the MCP server,
+  get 3 s to finish, or half of a shorter `SHUTDOWN_TIMEOUT_MS`, then their connections are closed
+  and that is logged), then the MCP server,
   then the database; a step that fails is logged and the next ones still run, so the database is
   always closed and written back, and the first error is rethrown. Before, the HTTP listener was
   never stopped: requests kept arriving on a closed database. Pinned by
@@ -205,27 +206,34 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   most once a minute; client keys come from HTTP headers and the map only grew. The configured
   "per hour" limit was never enforced and is removed. Pinned by
   `tests/unit/rate-limiter-slots.test.ts`.
-- **BR-25** A migration that fails costs no existing data. The rollback of a failed DDL migration
-  drops only the tables and indexes that did not exist before it ran; the migrations re-declare
-  tables `IF NOT EXISTS`, and the rollback used to drop those too, with their rows. Every
-  statement of the DOWN section and of the tracking-table SQL runs (only the first did, so
-  `rollback` left tables behind and `idx_migrations_executed_at` was never created). A migration
-  file that cannot be read fails `migrate()` before anything runs; it used to be left out. Pinned
-  by `tests/unit/migration-failures.test.ts`.
-- **BR-26** Seeding survives a bad catalog entry and reports it. `seedAll` never rejects: a file,
-  pattern, implementation or relationship that fails is logged and listed in `errors` with
-  `success: false`, and the rest is seeded (one unparseable file used to lose the whole catalog).
-  Files are read in name order, so the first definition of a duplicated id wins on every file
-  system. At startup the server stops with the cause when a migration fails, or when seeding
-  failed and the database holds no pattern; when seeding failed in part it logs an error and
-  starts with what it has. Both results used to be ignored. Pinned by
-  `tests/unit/seeder-failures.test.ts` and `tests/unit/server-lifecycle-failures.test.ts`.
+- **BR-25** A migration that fails changes nothing. Each attempt runs in one transaction, so a
+  failure undoes all of it, a dropped or altered table included. (The old rollback dropped every
+  object the migration names, and the migrations re-declare tables `IF NOT EXISTS`, so it dropped
+  existing tables with their rows.) `PRAGMA foreign_keys` has no effect inside a transaction, so a
+  migration cannot switch it. Every statement of the DOWN section and of the tracking-table SQL
+  runs (only the first did, so `rollback` left tables behind and `idx_migrations_executed_at` was
+  never created). A migration file that cannot be read fails `migrate()` before anything runs; it
+  used to be left out. Pinned by `tests/unit/migration-failures.test.ts`.
+- **BR-26** Seeding survives a bad catalog entry and reports it. `seedAll` never rejects: a file
+  that cannot be read or has an unknown layout, an invalid pattern, or a malformed implementation
+  or relationship is logged and listed in `errors` with `success: false`, and the rest is seeded
+  (one unparseable file used to lose the whole catalog). A catalog without any pattern is a
+  failure too. A well-formed relationship to a pattern that does not exist is only a warning.
+  Files are read in name order, so the first definition of a duplicated id, with its
+  implementations, wins on every file system; seeding again adds no copies. At startup the server
+  stops with the cause when a migration fails or the database holds no pattern after seeding;
+  when seeding failed in part it logs an error and starts with what it has. Both results used to
+  be ignored. Pinned by `tests/unit/seeder-failures.test.ts` and
+  `tests/unit/server-lifecycle-failures.test.ts`.
 - **BR-27** A CLI bin exits 0 only when its work succeeded and was saved. A failed migration, a
   catalog entry that did not seed (the rest is kept), or a database file that could not be written
-  back makes it exit 1 with the cause; each of these used to exit 0. `integrity-check` opens only
-  an existing database (BR-5), exits 1 when a reference is broken or remains broken after `--fix`,
-  and with `--json` prints one JSON document on stdout and nothing else (nothing at all when
-  `--schema` fails first; that report goes to stderr). Pinned by `tests/unit/cli-failures.test.ts`.
+  back makes it exit 1 with the cause; each of these used to exit 0. `db:setup` stops at its first
+  failing step and exits with that failure (it ended in `|| true`). `generate-embeddings` replaces
+  the saved embeddings in one transaction once every new one exists, so a failure keeps them (it
+  deleted them first). `integrity-check` opens only an existing database (BR-5) and writes it only
+  with `--fix`, exits 1 when a reference is broken or remains broken after `--fix`, and with
+  `--json` prints one JSON document on stdout and nothing else (nothing at all when `--schema`
+  fails first; that report goes to stderr). Pinned by `tests/unit/cli-failures.test.ts`.
 - **BR-28** The embedding circuit breaker closes after `successThreshold` successes counted from
   the start of that recovery; successes from before the outage no longer count. Pinned by
   `tests/unit/circuit-breaker.test.ts`.
@@ -523,6 +531,6 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
   - Dead code: `src/db/migrations/` (§6); unused methods of `MigrationManager`, `PatternSeeder` and
     `MCPRateLimiter`; knip's unused exported types in `src/` 77 -> 2 (`CircuitBreakerStats`,
     `PoolMetrics`, which declaration output needs). tsc and eslint 0 before and after.
-  - Duplicates: the statement split (4 copies) is `splitStatements`, and 20 inline error coercions
+  - Duplicates: the statement split (6 copies) is `splitStatements`, or gone where sql.js runs several statements itself, and 20 inline error coercions
     in the touched files use `toError`, so a thrown non-Error keeps its text (it read
     "Unknown error"). jscpd 0 clones before and after.
