@@ -117,31 +117,30 @@ export class PatternSeeder {
         throw new Error(`No patterns found in ${this.config.patternsPath}`);
       }
 
-      // Second pass: Insert all patterns. Most catalog ids are defined in two files; the first
-      // definition the database accepts is the pattern, and only its implementations are used.
-      const definitions = new Map<string, Pattern>();
+      // Second pass: Insert all patterns with their implementations. Most catalog ids are defined
+      // in two files; the first definition the database accepts is the whole pattern. A pattern
+      // that `skipExisting` keeps is left as it is, implementations included.
+      const stored = new Set<string>();
       this.db.transaction(() => {
         for (const pattern of allPatterns) {
-          if (definitions.has(pattern.id)) continue;
+          const { id, implementations } = pattern;
+          if (stored.has(id)) continue;
           try {
-            if (this.insertPattern(pattern)) totalPatterns++;
-            definitions.set(pattern.id, pattern);
+            const inserted = this.insertPattern(pattern);
+            stored.add(id);
+            if (!inserted) continue;
           } catch (error) {
-            this.recordFailure(`Failed to insert pattern ${pattern.id}`, error);
+            this.recordFailure(`Failed to insert pattern ${id}`, error);
+            continue;
+          }
+          totalPatterns++;
+          for (const implementation of this.listOf(implementations, 'implementations', id)) {
+            if (this.insertImplementation(id, implementation)) totalImplementations++;
           }
         }
       });
 
-      // Third pass: Insert all implementations
-      this.db.transaction(() => {
-        for (const { id, implementations } of definitions.values()) {
-          this.listOf(implementations, 'implementations', id).forEach((impl, index) => {
-            if (this.insertImplementation(id, index, impl)) totalImplementations++;
-          });
-        }
-      });
-
-      // Fourth pass: Insert all relationships (after all patterns exist)
+      // Third pass: Insert all relationships (after all patterns exist)
       this.db.transaction(() => {
         for (const { sourceId, relationship } of allRelationships) {
           if (this.insertRelationship(sourceId, relationship)) totalRelationships++;
@@ -245,30 +244,21 @@ export class PatternSeeder {
   }
 
   /**
-   * Insert the pattern's implementation number `index`. The id is derived from both, so seeding
-   * again finds the same row instead of adding a copy.
+   * Insert an implementation of a pattern this run inserted.
    */
-  private insertImplementation(patternId: string, index: number, entry: unknown): boolean {
+  private insertImplementation(patternId: string, entry: unknown): boolean {
     try {
       if (!isObject(entry)) throw new Error(`expected an object, got ${String(entry)}`);
       const implementation: RawImplementation = entry;
-      const id = `${patternId}:implementation:${index}`;
-      if (
-        this.config.skipExisting &&
-        this.db.queryOne('SELECT id FROM pattern_implementations WHERE id = ?', [id])
-      ) {
-        return false;
-      }
-
       const sql = `
-        INSERT OR REPLACE INTO pattern_implementations (
+        INSERT INTO pattern_implementations (
           id, pattern_id, language, approach, code, explanation,
           dependencies, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `;
 
       const params = [
-        id,
+        crypto.randomUUID(),
         patternId,
         implementation.language ?? 'unknown',
         implementation.approach ?? 'default',

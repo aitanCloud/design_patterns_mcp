@@ -179,6 +179,22 @@ export class MigrationManager {
     return available.filter(migration => !executedIds.has(migration.id));
   }
 
+  private duplicateIdErrors(migrations: Migration[]): string[] {
+    const ids = migrations.map(m => m.id);
+    return ids
+      .filter((id, index) => ids.indexOf(id) !== index)
+      .map(id => `Duplicate migration ID: ${id}`);
+  }
+
+  /**
+   * Applied migrations are known by id, so of two files with one id the second would never run and
+   * never be reported (SPEC BR-25).
+   */
+  private assertUniqueIds(): void {
+    const errors = this.duplicateIdErrors(this.getAvailableMigrations());
+    if (errors.length > 0) throw new Error(errors.join('; '));
+  }
+
   /**
    * Execute pending migrations
    */
@@ -188,6 +204,7 @@ export class MigrationManager {
     if (!fs.existsSync(this.migrationsPath)) {
       throw new Error(`Migrations directory not found: ${this.migrationsPath}`);
     }
+    this.assertUniqueIds();
     const pending = await this.getPendingMigrations();
 
     if (pending.length === 0) {
@@ -703,13 +720,7 @@ export class MigrationManager {
     }
 
     // Check for duplicate migration IDs
-    const ids = new Set<string>();
-    for (const migration of available) {
-      if (ids.has(migration.id)) {
-        errors.push(`Duplicate migration ID: ${migration.id}`);
-      }
-      ids.add(migration.id);
-    }
+    errors.push(...this.duplicateIdErrors(available));
 
     // Check for migration ordering issues
     const sortedMigrations = available.sort((a, b) => a.id.localeCompare(b.id));
@@ -733,6 +744,7 @@ export class MigrationManager {
    * Migrates one step at a time with validation
    */
   async migrateGradually(options: MigrationOptions = {}): Promise<MigrationResult> {
+    this.assertUniqueIds();
     const pending = await this.getPendingMigrations();
 
     if (pending.length === 0) {

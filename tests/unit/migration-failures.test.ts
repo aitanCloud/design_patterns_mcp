@@ -106,15 +106,30 @@ describe('migration failures (SPEC BR-25)', () => {
 
   it('a migration that cannot be recorded changes nothing', async () => {
     write('001_a.sql', 'CREATE TABLE a (id INTEGER);');
-    write('001_b.sql', 'CREATE TABLE b (id INTEGER);'); // same id, so its tracking row is refused
     const manager = new MigrationManager(db, dir);
     manager.initialize();
+    db.execute(
+      "CREATE TRIGGER refuse BEFORE INSERT ON schema_migrations BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    );
 
     const result = await manager.migrate({ maxRetries: 1 });
 
     expect(result.success).toBe(false);
-    expect(result.error?.message).toMatch(/UNIQUE/);
-    expect(objects()).toContain('a');
-    expect(objects()).not.toContain('b');
+    expect(result.error?.message).toMatch(/refused/);
+    expect(objects()).not.toContain('a');
   });
+
+  it.each(['migrate', 'migrateGradually'] as const)(
+    '%s() refuses two files with one id, on every run, before running anything',
+    async method => {
+      write('001_a.sql', 'CREATE TABLE a (id INTEGER);');
+      write('001_b.sql', 'CREATE TABLE b (id INTEGER);');
+      const manager = new MigrationManager(db, dir);
+      manager.initialize();
+
+      await expect(manager[method]()).rejects.toThrow(/Duplicate migration ID: 001/);
+      await expect(manager[method]()).rejects.toThrow(/Duplicate migration ID: 001/);
+      expect(objects()).not.toContain('a');
+    }
+  );
 });

@@ -147,6 +147,9 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
     expect(await seed()).toMatchObject({ success: true, totalImplementations: 2 });
     expect(await seed()).toMatchObject({ success: true, totalImplementations: 0 });
     expect(languages()).toEqual([{ language: 'go' }, { language: 'ts' }]);
+
+    await new PatternSeeder(db, { patternsPath: dir, skipExisting: false }).seedAll();
+    expect(languages()).toEqual([{ language: 'go' }, { language: 'ts' }]);
   });
 
   it.each([true, false])(
@@ -165,12 +168,19 @@ describe('pattern seeder failures (SPEC BR-26)', () => {
   );
 
   it('a second definition replaces a first one the database refuses', async () => {
-    write('a.json', [pattern('p', { complexity: undefined })]);
+    const refused = { complexity: undefined, implementations: [{ language: 'c' }, {}] };
+    write('a.json', [pattern('p', refused)]);
     write('b.json', [pattern('p', { implementations: [{ language: 'rust' }] })]);
 
     const result = await seed();
 
     expect(result).toMatchObject({ success: false, totalPatterns: 1, totalImplementations: 1 });
     expect(seeded()).toEqual(['p']);
+
+    // Nor does a later seed add the refused definition's implementations.
+    await seed();
+    expect(db.query('SELECT language FROM pattern_implementations')).toEqual([
+      { language: 'rust' },
+    ]);
   });
 });
