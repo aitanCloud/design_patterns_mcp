@@ -52,7 +52,7 @@ export function isTypedArray<T>(
 /**
  * Type guard for Pattern objects
  */
-export interface PatternData {
+interface PatternData {
   id: string;
   name: string;
   category: string;

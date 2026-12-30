@@ -10,7 +10,7 @@ import { structuredLogger } from '../utils/logger.js';
 import { CircuitBreaker, CircuitBreakerConfig } from '../utils/circuit-breaker.js';
 import { toError } from '../utils/type-guards.js';
 
-export interface EmbeddingServiceConfig {
+interface EmbeddingServiceConfig {
   cacheEnabled?: boolean;
   cacheTTL?: number;
   batchSize?: number;

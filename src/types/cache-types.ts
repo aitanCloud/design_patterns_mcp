@@ -4,9 +4,6 @@
  * Based on RESEARCH.md Phase 2.2 requirements
  */
 
-import type { Pattern } from '../models/pattern.js';
-import type { SearchResult } from '../repositories/interfaces.js';
-
 export type CacheLevel = 'L1' | 'L2' | 'L3';
 
 export interface CacheEntry<T = unknown> {
@@ -69,55 +66,6 @@ export interface CompressedData {
   algorithm: 'lz4' | 'zstd' | 'none';
   originalSize: number;
   compressedSize: number;
-}
-
-export interface CacheResult<T = unknown> {
-  data: T | null;
-  level: CacheLevel;
-  latencyMs: number;
-  fromCache: boolean;
-}
-
-export interface TelemetryCacheEvent {
-  type: 'cache_hit' | 'cache_miss';
-  key: string;
-  level: CacheLevel;
-  latencyMs: number;
-  keyType: 'pattern' | 'search' | 'embedding' | 'generic';
-}
-
-export type CacheKeyType = 'pattern' | 'search' | 'embedding' | 'generic';
-
-export interface PatternCacheEntry {
-  patternId: string;
-  data: Pattern;
-  timestamp: number;
-  ttl: number;
-}
-
-export interface SearchCacheEntry {
-  query: string;
-  optionsHash: string;
-  data: SearchResult[];
-  timestamp: number;
-  ttl: number;
-}
-
-export interface EmbeddingCacheEntry {
-  text: string;
-  data: number[];
-  timestamp: number;
-  ttl: number;
-}
-
-export interface RedisConnectionConfig {
-  host: string;
-  port: number;
-  password?: string;
-  db?: number;
-  maxRetriesPerRequest?: number;
-  connectTimeout?: number;
-  commandTimeout?: number;
 }
 
 export interface L2CacheStats {

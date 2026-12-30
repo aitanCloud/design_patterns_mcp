@@ -7,14 +7,14 @@
 import { FuzzyInferenceEngine } from './fuzzy-inference.js';
 import { toError } from '../utils/type-guards.js';
 
-export interface HealthSubCheck {
+interface HealthSubCheck {
   name: string;
   status: 'healthy' | 'warning' | 'unhealthy';
   message: string;
   durationMs: number;
 }
 
-export interface HealthReport {
+interface HealthReport {
   overallStatus: 'healthy' | 'warning' | 'unhealthy';
   checks: HealthSubCheck[];
 }

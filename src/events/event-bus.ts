@@ -14,7 +14,7 @@ export type EventPayload = string | number | boolean | object | null;
 /**
  * Event handler function type
  */
-export type EventHandler<T extends EventPayload = EventPayload> = (event: T) => void | Promise<void>;
+type EventHandler<T extends EventPayload = EventPayload> = (event: T) => void | Promise<void>;
 
 /**
  * Subscription token for unsubscribing
@@ -26,7 +26,7 @@ export interface Subscription {
 /**
  * Event metadata
  */
-export interface EventMetadata {
+interface EventMetadata {
   timestamp: Date;
   source?: string;
   correlationId?: string;
@@ -35,7 +35,7 @@ export interface EventMetadata {
 /**
  * Base event interface
  */
-export interface BaseEvent<T = unknown> {
+interface BaseEvent<T = unknown> {
   type: string;
   payload: T;
   metadata: EventMetadata;
@@ -44,7 +44,7 @@ export interface BaseEvent<T = unknown> {
 /**
  * Event Bus configuration
  */
-export interface EventBusConfig {
+interface EventBusConfig {
   maxListeners: number;
   enableLogging: boolean;
   asyncDelivery: boolean;
@@ -159,14 +159,9 @@ export class EventBus<TEvents extends EventMap = EventMap> {
         try {
           await handler(event.payload);
         } catch (error) {
-          structuredLogger.error(
-            'event-bus',
-            'Handler error',
-            error as Error,
-            {
-              eventType: String(eventType),
-            }
-          );
+          structuredLogger.error('event-bus', 'Handler error', error as Error, {
+            eventType: String(eventType),
+          });
         }
       };
 
@@ -190,7 +185,7 @@ export class EventBus<TEvents extends EventMap = EventMap> {
     payload: TEvents[K],
     metadata?: Partial<EventMetadata>
   ): void {
-    this.publish(eventType, payload, metadata).catch((error) => {
+    this.publish(eventType, payload, metadata).catch(error => {
       structuredLogger.error('event-bus', 'Emit error', error as Error);
     });
   }
@@ -198,11 +193,8 @@ export class EventBus<TEvents extends EventMap = EventMap> {
   /**
    * Subscribe to an event only once
    */
-  once<K extends keyof TEvents>(
-    eventType: K,
-    handler: EventHandler<TEvents[K]>
-  ): Subscription {
-    const subscription = this.subscribe(eventType, (payload) => {
+  once<K extends keyof TEvents>(eventType: K, handler: EventHandler<TEvents[K]>): Subscription {
+    const subscription = this.subscribe(eventType, payload => {
       subscription.unsubscribe();
       return handler(payload);
     });

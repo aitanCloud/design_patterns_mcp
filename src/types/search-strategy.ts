@@ -7,52 +7,32 @@
 /**
  * Search strategy types for blended retrieval
  */
-export type SearchStrategyType = 
-  | 'dense'           // Vector embeddings (semantic)
-  | 'sparse'          // BM25/TF-IDF (keyword)
-  | 'hybrid'          // Combined dense + sparse
-  | 'graph'           // Graph-augmented
-  | 'multi-hop';      // Multi-hop reasoning
+export type SearchStrategyType =
+  | 'dense' // Vector embeddings (semantic)
+  | 'sparse' // BM25/TF-IDF (keyword)
+  | 'hybrid' // Combined dense + sparse
+  | 'graph' // Graph-augmented
+  | 'multi-hop'; // Multi-hop reasoning
 
 /**
  * Configuration for blended search strategy
  */
 export interface BlendedSearchConfig {
-  denseWeight: number;      // Weight for dense vector search (0.0-1.0)
-  sparseWeight: number;     // Weight for sparse keyword search (0.0-1.0)
+  denseWeight: number; // Weight for dense vector search (0.0-1.0)
+  sparseWeight: number; // Weight for sparse keyword search (0.0-1.0)
   boostExactMatches: boolean; // Boost exact keyword matches
-  minDiversityScore: number;  // Minimum diversity score for results
-  maxResults: number;       // Maximum number of results to return
+  minDiversityScore: number; // Minimum diversity score for results
+  maxResults: number; // Maximum number of results to return
   similarityThreshold: number; // Minimum similarity threshold
-}
-
-/**
- * Sparse index configuration (BM25/TF-IDF)
- */
-export interface SparseIndexConfig {
-  k1: number;        // BM25 parameter (term frequency saturation)
-  b: number;         // BM25 parameter (document length normalization)
-  epsilon: number;   // BM25 parameter (lower bound for IDF)
-  minTermFrequency: number; // Minimum term frequency for inclusion
-}
-
-/**
- * Graph augmentation configuration
- */
-export interface GraphAugmentationConfig {
-  k: number;         // k for kNN graph construction
-  maxHops: number;   // Maximum traversal hops
-  edgeWeightThreshold: number; // Minimum edge weight
-  useMetadataEdges: boolean;   // Include category/tag edges
 }
 
 /**
  * Semantic compression configuration
  */
 export interface SemanticCompressionConfig {
-  targetSize: number;       // Target number of results
+  targetSize: number; // Target number of results
   coverageThreshold: number; // Minimum coverage (0.0-1.0)
-  diversityWeight: number;   // Weight for diversity vs relevance
+  diversityWeight: number; // Weight for diversity vs relevance
   algorithm: 'mmr' | 'dpp' | 'submodular'; // Compression algorithm
 }
 
@@ -90,8 +70,8 @@ export interface SearchContext {
  */
 export interface DenseResult {
   patternId: string;
-  similarity: number;  // Cosine similarity (0.0-1.0)
-  distance: number;    // L2 distance
+  similarity: number; // Cosine similarity (0.0-1.0)
+  distance: number; // L2 distance
   embedding: number[];
   rank: number;
 }
@@ -101,7 +81,7 @@ export interface DenseResult {
  */
 export interface SparseResult {
   patternId: string;
-  score: number;       // BM25/TF-IDF score
+  score: number; // BM25/TF-IDF score
   termMatches: Array<{
     term: string;
     tf: number;
@@ -116,7 +96,7 @@ export interface SparseResult {
  */
 export interface GraphResult {
   patternId: string;
-  path: string[];      // Traversal path
+  path: string[]; // Traversal path
   hops: number;
   edgeWeights: number[];
   cumulativeScore: number;
@@ -182,17 +162,6 @@ export interface SearchTrace {
 }
 
 /**
- * Result diversity metrics
- */
-export interface DiversityMetrics {
-  uniqueCategories: number;
-  uniqueTags: number;
-  semanticCoverage: number; // 0.0-1.0
-  redundancyScore: number;  // Lower is better
-  informationGain: number;  // Shannon entropy gain
-}
-
-/**
  * Sparse encoder interface for BM25/TF-IDF
  */
 export interface SparseEncoder {
@@ -200,12 +169,12 @@ export interface SparseEncoder {
    * Index a document for sparse search
    */
   indexDocument(id: string, text: string): Promise<void>;
-  
+
   /**
    * Search using sparse encoding
    */
   search(query: string, limit?: number): Promise<SparseResult[]>;
-  
+
   /**
    * Get vocabulary statistics
    */
@@ -265,22 +234,10 @@ export interface CompressedResult {
 export interface EvaluationMetrics {
   precisionAtK: number;
   recallAtK: number;
-  ndcgAtK: number;  // Normalized Discounted Cumulative Gain
-  mapAtK: number;   // Mean Average Precision
+  ndcgAtK: number; // Normalized Discounted Cumulative Gain
+  mapAtK: number; // Mean Average Precision
   diversityScore: number;
   latencyP50: number;
   latencyP95: number;
   latencyP99: number;
-}
-
-/**
- * Adaptive weight configuration based on usage patterns
- */
-export interface AdaptiveWeightConfig {
-  userId?: string;
-  queryPatterns: Record<string, number>; // Query pattern -> weight
-  categoryPreferences: Record<string, number>;
-  complexityPreference: 'low' | 'medium' | 'high';
-  languagePreference?: string;
-  lastUpdated: Date;
 }

@@ -34,7 +34,7 @@ function extractPatternsFromFile(parsed: unknown): FilePattern[] | null {
   return extractPatternEntries(parsed)?.filter(isFilePattern) ?? null;
 }
 
-export interface IntegrityCheckResult {
+interface IntegrityCheckResult {
   valid: boolean;
   totalPatterns: number;
   totalRelationships: number;
@@ -44,7 +44,7 @@ export interface IntegrityCheckResult {
   duration: number;
 }
 
-export interface BrokenReference {
+interface BrokenReference {
   sourcePatternId: string;
   sourcePatternName: string;
   targetPatternId: string;
@@ -53,7 +53,7 @@ export interface BrokenReference {
   fileName: string;
 }
 
-export interface DuplicateRelationship {
+interface DuplicateRelationship {
   sourcePatternId: string;
   targetPatternId: string;
   type: string;

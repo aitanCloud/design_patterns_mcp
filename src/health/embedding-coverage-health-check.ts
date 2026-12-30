@@ -26,7 +26,7 @@ import type { VectorOperationsService } from '../services/vector-operations.js';
 export const DEFAULT_COVERAGE_THRESHOLD = 0.95;
 export const DEGRADED_COVERAGE_THRESHOLD = 0.5;
 
-export interface CoverageStatsProvider {
+interface CoverageStatsProvider {
   /** Returns the number of stored embeddings. */
   getTotalVectors(): number;
   /** Returns the number of patterns in the catalog. */
@@ -51,7 +51,7 @@ export function createDatabaseCoverageProvider(
   };
 }
 
-export interface EmbeddingCoverageCheckOptions {
+interface EmbeddingCoverageCheckOptions {
   coverageThreshold?: number;
   degradedThreshold?: number;
 }

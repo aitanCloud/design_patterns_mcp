@@ -16,7 +16,7 @@ import type { MCPServerConfig } from '../core/config-builder.js';
 import { createHealthCache, type HealthCache } from './health-cache.js';
 import { toError } from '../utils/type-guards.js';
 
-export interface HttpTransportOptions {
+interface HttpTransportOptions {
   config: MCPServerConfig;
   /** Builds a Server with the tool and resource handlers; called once per `/mcp` request. */
   createMcpServer: () => Server;

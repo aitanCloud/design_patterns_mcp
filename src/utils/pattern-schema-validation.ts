@@ -40,25 +40,25 @@ const RELATIONSHIP_TYPES = [
   'successor',
 ];
 
-export interface ValidationResult {
+interface ValidationResult {
   valid: boolean;
   errors: ValidationError[];
   warnings: ValidationWarning[];
 }
 
-export interface ValidationError {
+interface ValidationError {
   field: string;
   message: string;
   value?: unknown;
 }
 
-export interface ValidationWarning {
+interface ValidationWarning {
   field: string;
   message: string;
   suggestion?: string;
 }
 
-export interface PatternSchema {
+interface PatternSchema {
   required: string[];
   optional: string[];
   relationshipRequired: string[];

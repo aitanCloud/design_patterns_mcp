@@ -443,7 +443,7 @@ export class PatternSeeder {
   }
 }
 
-export interface SeederResult {
+interface SeederResult {
   /** False when anything in the catalog could not be read or stored; `errors` says what. */
   success: boolean;
   message: string;

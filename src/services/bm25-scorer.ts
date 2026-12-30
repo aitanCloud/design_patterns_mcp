@@ -9,7 +9,7 @@
  *   - Okapi BM25: https://en.wikipedia.org/wiki/Okapi_BM25
  */
 
-export interface BM25Config {
+interface BM25Config {
   /** Term frequency saturation parameter (default: 1.2) */
   k1: number;
   /** Document length normalization parameter (default: 0.75) */
@@ -21,7 +21,7 @@ export interface BM25Document {
   text: string;
 }
 
-export interface BM25ScoreResult {
+interface BM25ScoreResult {
   id: string;
   score: number;
 }
@@ -41,10 +41,7 @@ export class BM25Scorer {
   private readonly documents: BM25Document[];
   private readonly tokenCache: Map<number, string[]> = new Map();
 
-  constructor(
-    documents: BM25Document[],
-    config?: Partial<BM25Config>
-  ) {
+  constructor(documents: BM25Document[], config?: Partial<BM25Config>) {
     this.k1 = config?.k1 ?? DEFAULT_BM25_CONFIG.k1;
     this.b = config?.b ?? DEFAULT_BM25_CONFIG.b;
     this.documents = documents;
@@ -58,8 +55,7 @@ export class BM25Scorer {
     }
 
     // Average document length
-    this.avgDocLength =
-      this.docLengths.reduce((a, b) => a + b, 0) / (this.corpusSize || 1);
+    this.avgDocLength = this.docLengths.reduce((a, b) => a + b, 0) / (this.corpusSize || 1);
 
     // Compute document frequency for each term
     const docFreqs = new Map<string, number>();
@@ -72,10 +68,7 @@ export class BM25Scorer {
 
     // Compute IDF for each term (Robertson-Walker smoothing)
     for (const [term, df] of docFreqs) {
-      this.idf.set(
-        term,
-        Math.log((this.corpusSize - df + 0.5) / (df + 0.5) + 1)
-      );
+      this.idf.set(term, Math.log((this.corpusSize - df + 0.5) / (df + 0.5) + 1));
     }
   }
 
@@ -109,20 +102,20 @@ export class BM25Scorer {
   normalizeScores(results: BM25ScoreResult[]): Array<{ id: string; normalized: number }> {
     if (results.length === 0) return [];
 
-    const rawScores = results.map((r) => r.score);
+    const rawScores = results.map(r => r.score);
     const min = Math.min(...rawScores);
     const max = Math.max(...rawScores);
     const range = max - min;
 
     // Single result or all identical scores: it's the best by definition
     if (range === 0) {
-      return results.map((r) => ({
+      return results.map(r => ({
         id: r.id,
         normalized: 1.0,
       }));
     }
 
-    return results.map((r) => ({
+    return results.map(r => ({
       id: r.id,
       normalized: (r.score - min) / range,
     }));
@@ -171,7 +164,7 @@ export class BM25Scorer {
       .toLowerCase()
       .replace(/[^\w\s]/g, ' ')
       .split(/\s+/)
-      .filter((w) => w.length > 2);
+      .filter(w => w.length > 2);
   }
 
   private computeTF(tokens: string[]): Map<string, number> {

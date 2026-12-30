@@ -3,7 +3,7 @@
  * Converts fuzzy outputs back to crisp values using max membership method
  */
 
-export interface DefuzzificationInput {
+interface DefuzzificationInput {
   fuzzyOutputs: {
     [outputVariable: string]: {
       [linguisticTerm: string]: number; // membership degree for each term
@@ -20,7 +20,7 @@ export interface DefuzzificationInput {
   };
 }
 
-export interface DefuzzificationResult {
+interface DefuzzificationResult {
   crispValues: {
     [outputVariable: string]: number;
   };
@@ -52,7 +52,7 @@ export class FuzzyDefuzzificationEngine {
       crispValues,
       method: 'centroid',
       confidence,
-      explanation: this.generateExplanation(crispValues, confidence)
+      explanation: this.generateExplanation(crispValues, confidence),
     };
   }
 
@@ -109,7 +109,9 @@ export class FuzzyDefuzzificationEngine {
   /**
    * Calculate confidence in the defuzzification result
    */
-  private calculateConfidence(fuzzyOutputs: { [outputVariable: string]: { [linguisticTerm: string]: number } }): number {
+  private calculateConfidence(fuzzyOutputs: {
+    [outputVariable: string]: { [linguisticTerm: string]: number };
+  }): number {
     let totalMembership = 0;
     let maxMembership = 0;
 
@@ -129,7 +131,10 @@ export class FuzzyDefuzzificationEngine {
   /**
    * Generate explanation for the defuzzification result
    */
-  private generateExplanation(crispValues: { [outputVariable: string]: number }, confidence: number): string {
+  private generateExplanation(
+    crispValues: { [outputVariable: string]: number },
+    confidence: number
+  ): string {
     const explanations: string[] = [];
 
     for (const [variable, value] of Object.entries(crispValues)) {
@@ -154,16 +159,16 @@ export class FuzzyDefuzzificationEngine {
   }): DefuzzificationResult {
     const input: DefuzzificationInput = {
       fuzzyOutputs: {
-        relevance: fuzzyScore
+        relevance: fuzzyScore,
       },
       outputRanges: {
         relevance: {
           low: { min: 0.0, max: 0.3, representativeValue: 0.15 },
           medium: { min: 0.3, max: 0.7, representativeValue: 0.45 },
-          high: { min: 0.7, max: 0.9, representativeValue: 0.80 },
-          very_high: { min: 0.9, max: 1.0, representativeValue: 0.95 }
-        }
-      }
+          high: { min: 0.7, max: 0.9, representativeValue: 0.8 },
+          very_high: { min: 0.9, max: 1.0, representativeValue: 0.95 },
+        },
+      },
     };
 
     return this.defuzzify(input);
@@ -172,16 +177,18 @@ export class FuzzyDefuzzificationEngine {
   /**
    * Batch defuzzification for multiple patterns
    */
-  batchDefuzzify(patterns: Array<{
-    patternId: string;
-    fuzzyScore: { low: number; medium: number; high: number; very_high: number };
-  }>): Array<{
+  batchDefuzzify(
+    patterns: Array<{
+      patternId: string;
+      fuzzyScore: { low: number; medium: number; high: number; very_high: number };
+    }>
+  ): Array<{
     patternId: string;
     result: DefuzzificationResult;
   }> {
     return patterns.map(pattern => ({
       patternId: pattern.patternId,
-      result: this.defuzzifyPatternRelevance(pattern.fuzzyScore)
+      result: this.defuzzifyPatternRelevance(pattern.fuzzyScore),
     }));
   }
 
@@ -199,19 +206,20 @@ export class FuzzyDefuzzificationEngine {
     const confidenceDistribution = {
       low: confidences.filter(c => c < 0.4).length,
       medium: confidences.filter(c => c >= 0.4 && c < 0.8).length,
-      high: confidences.filter(c => c >= 0.8).length
+      high: confidences.filter(c => c >= 0.8).length,
     };
 
     const valueRanges = {
       min: values.length > 0 ? Math.min(...values) : 0,
       max: values.length > 0 ? Math.max(...values) : 0,
-      average: values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0
+      average: values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0,
     };
 
     return {
-      averageConfidence: confidences.length > 0 ? confidences.reduce((a, b) => a + b, 0) / confidences.length : 0,
+      averageConfidence:
+        confidences.length > 0 ? confidences.reduce((a, b) => a + b, 0) / confidences.length : 0,
       confidenceDistribution,
-      valueRanges
+      valueRanges,
     };
   }
 
@@ -228,7 +236,7 @@ export class FuzzyDefuzzificationEngine {
       { term: 'low', membership: fuzzyScore.low, value: 0.2 },
       { term: 'medium', membership: fuzzyScore.medium, value: 0.5 },
       { term: 'high', membership: fuzzyScore.high, value: 0.75 },
-      { term: 'very_high', membership: fuzzyScore.very_high, value: 0.85 }
+      { term: 'very_high', membership: fuzzyScore.very_high, value: 0.85 },
     ];
 
     const maxTerm = scores.reduce((max, current) =>

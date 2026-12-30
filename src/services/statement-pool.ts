@@ -6,13 +6,7 @@
 
 // Type definitions for sql.js values - using the same as @types/sql.js
 export type SqlValue = string | number | Uint8Array | null;
-export type SqlParams = SqlValue[] | Record<string, SqlValue>;
 export type BindParams = SqlValue[] | Record<string, SqlValue> | null;
-
-export interface SqlJsQueryResult {
-  columns: string[];
-  values: SqlValue[][];
-}
 
 // Minimal interface for sql.js Statement (compatible with @types/sql.js)
 export interface SqlJsStatement {
@@ -29,9 +23,15 @@ export interface SqlJsStatement {
 // No-op statement for error recovery
 class NoOpStatement implements SqlJsStatement {
   run(_params?: BindParams): void {}
-  step(): boolean { return false; }
-  getAsObject(): Record<string, SqlValue> { return {}; }
-  bind(_params?: BindParams): boolean { return true; }
+  step(): boolean {
+    return false;
+  }
+  getAsObject(): Record<string, SqlValue> {
+    return {};
+  }
+  bind(_params?: BindParams): boolean {
+    return true;
+  }
   reset(): void {}
   freemem(): void {}
   safeIntegers(): void {}

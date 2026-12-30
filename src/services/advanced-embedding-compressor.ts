@@ -36,7 +36,7 @@ export interface AdvancedCompressionConfig {
 /**
  * Compression result with detailed metrics
  */
-export interface AdvancedCompressionResult {
+interface AdvancedCompressionResult {
   compressed: number[] | Int8Array | Uint8Array | Int16Array;
   technique: CompressionTechnique;
   stats: {

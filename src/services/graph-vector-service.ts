@@ -14,7 +14,7 @@ import type { GraphNode, GraphResult, MultiHopResult } from '../types/search-str
 /**
  * Graph construction configuration
  */
-export interface GraphConstructionConfig {
+interface GraphConstructionConfig {
   k: number; // k for kNN graph
   maxHops: number; // Maximum traversal depth
   edgeWeightThreshold: number; // Minimum edge weight to include
@@ -25,22 +25,12 @@ export interface GraphConstructionConfig {
 /**
  * Graph traversal configuration
  */
-export interface TraversalConfig {
+interface TraversalConfig {
   startNode: string;
   maxHops: number;
   beamWidth: number; // Number of paths to keep
   similarityThreshold: number;
   includeReverseEdges: boolean;
-}
-
-/**
- * Edge weights for graph
- */
-export interface EdgeWeight {
-  source: string;
-  target: string;
-  weight: number;
-  type: 'vector' | 'metadata' | 'temporal';
 }
 
 /**

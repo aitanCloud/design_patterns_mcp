@@ -67,30 +67,7 @@ const DEFAULT_CONFIG: MultiLevelCacheConfig = {
   },
 };
 
-export interface CacheServiceInterface {
-  get<T>(key: string, guard?: (value: unknown) => value is T): T | null;
-  set<T>(key: string, data: T, ttl?: number): void;
-  delete(key: string): boolean;
-  clear(): void;
-  has(key: string): boolean;
-  size(): number;
-  getStats(): CacheMetrics & {
-    entries: Array<{ key: string; size: number; age: number; accessCount: number }>;
-  };
-  getPattern(patternId: string): Pattern | null;
-  setPattern(patternId: string, pattern: Pattern, ttl?: number): void;
-  getSearchResults(query: string, options?: Record<string, unknown>): SearchResult[] | null;
-  setSearchResults(
-    query: string,
-    options: Record<string, unknown>,
-    results: SearchResult[],
-    ttl?: number
-  ): void;
-  getEmbeddings(text: string): number[] | null;
-  setEmbeddings(text: string, embeddings: number[], ttl?: number): void;
-}
-
-export interface AsyncCacheServiceInterface {
+interface AsyncCacheServiceInterface {
   get<T>(key: string, guard?: (value: unknown) => value is T): Promise<T | null>;
   set<T>(key: string, data: T, ttl?: number): Promise<void>;
   delete(key: string): Promise<boolean>;

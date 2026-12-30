@@ -21,7 +21,7 @@ import type { PatternRequest, MatchResult, DetailedPattern } from '../types/sear
 /**
  * Search mediator configuration
  */
-export interface SearchMediatorConfig {
+interface SearchMediatorConfig {
   maxResults: number;
   minConfidence: number;
   useSemanticSearch: boolean;
@@ -38,9 +38,9 @@ export type SearchStrategy = 'keyword' | 'semantic' | 'hybrid';
  * replaces the base config value. Used by `searchByType` to route between
  * strategies without mutating the mediator's base config.
  */
-export type SearchConfigOverride = Partial<SearchMediatorConfig>;
+type SearchConfigOverride = Partial<SearchMediatorConfig>;
 
-export interface TypedSearchResult {
+interface TypedSearchResult {
   recommendations: PatternRecommendation[];
   searchTypeUsed: SearchStrategy;
   degraded: boolean;
@@ -174,9 +174,7 @@ export class SearchMediator {
    * disables a feature, the strategy cannot re-enable it for this call.
    * Other fields (TTL, maxResults) are taken as-is from the strategy.
    */
-  private applyBaseConfigConstraints(
-    strategyOverride: SearchConfigOverride
-  ): SearchConfigOverride {
+  private applyBaseConfigConstraints(strategyOverride: SearchConfigOverride): SearchConfigOverride {
     const baseHybrid = this.config.useHybridSearch;
     const overrideHybrid = strategyOverride.useHybridSearch;
     const resolvedHybrid = overrideHybrid === undefined ? baseHybrid : overrideHybrid && baseHybrid;
@@ -240,10 +238,7 @@ export class SearchMediator {
       }
 
       // Build recommendations
-      let recommendations = this.recommendationBuilder.buildRecommendations(
-        matches,
-        request
-      );
+      let recommendations = this.recommendationBuilder.buildRecommendations(matches, request);
 
       // Apply fuzzy refinement if enabled
       if (effectiveConfig.useFuzzyRefinement) {
@@ -291,15 +286,10 @@ export class SearchMediator {
       return ok(finalResults);
     } catch (error) {
       const duration = Date.now() - startTime;
-      structuredLogger.error(
-        'search-mediator',
-        'Search failed',
-        error as Error,
-        {
-          query: request.query,
-          durationMs: duration,
-        }
-      );
+      structuredLogger.error('search-mediator', 'Search failed', error as Error, {
+        query: request.query,
+        durationMs: duration,
+      });
       return err(error as Error);
     }
   }
@@ -329,18 +319,18 @@ export class SearchMediator {
     if (effectiveConfig.useSemanticSearch) {
       const semanticWeight = effectiveConfig.useHybridSearch ? alphaResult.semanticAlpha : 1.0;
       searchPromises.push(
-        this.semanticHandler.search(request).then((matches) =>
-          this.hybridCombiner.applySemanticWeight(matches, semanticWeight)
-        )
+        this.semanticHandler
+          .search(request)
+          .then(matches => this.hybridCombiner.applySemanticWeight(matches, semanticWeight))
       );
     }
 
     if (effectiveConfig.useKeywordSearch) {
       const keywordWeight = effectiveConfig.useHybridSearch ? alphaResult.keywordAlpha : 1.0;
       searchPromises.push(
-        this.keywordHandler.search(request).then((matches) =>
-          this.hybridCombiner.applyKeywordWeight(matches, keywordWeight)
-        )
+        this.keywordHandler
+          .search(request)
+          .then(matches => this.hybridCombiner.applyKeywordWeight(matches, keywordWeight))
       );
     }
 
@@ -371,7 +361,7 @@ export class SearchMediator {
   private applyFuzzyRefinement(
     recommendations: PatternRecommendation[],
     request: PatternRequest,
-    effectiveConfig: SearchMediatorConfig = this.config,
+    effectiveConfig: SearchMediatorConfig = this.config
   ): PatternRecommendation[] {
     const startTime = Date.now();
     let processedCount = 0;
@@ -382,9 +372,7 @@ export class SearchMediator {
     for (const recommendation of recommendations) {
       try {
         const pattern = recommendation.pattern;
-        const detailedPattern = this.recommendationBuilder.getDetailedPattern(
-          pattern.id
-        );
+        const detailedPattern = this.recommendationBuilder.getDetailedPattern(pattern.id);
 
         if (!detailedPattern) continue;
 
@@ -402,7 +390,7 @@ export class SearchMediator {
         // values from the blended confidence.
         const { semanticComponent, keywordComponent } = this.decomposeHybridScore(
           recommendation,
-          effectiveConfig,
+          effectiveConfig
         );
 
         // Prepare fuzzy input
@@ -452,9 +440,7 @@ export class SearchMediator {
     }
 
     const duration = Date.now() - startTime;
-    const avgConfidenceDelta = processedCount > 0
-      ? totalConfidenceDelta / processedCount
-      : 0;
+    const avgConfidenceDelta = processedCount > 0 ? totalConfidenceDelta / processedCount : 0;
 
     structuredLogger.info('search-mediator', 'Fuzzy refinement telemetry', {
       patternsProcessed: processedCount,
@@ -470,15 +456,12 @@ export class SearchMediator {
   /**
    * Calculate contextual fit
    */
-  private calculateContextualFit(
-    pattern: DetailedPattern,
-    request: PatternRequest
-  ): number {
+  private calculateContextualFit(pattern: DetailedPattern, request: PatternRequest): number {
     let fit = 0.5;
 
     if (request.programmingLanguage) {
       const lang = request.programmingLanguage;
-      const hasLanguageExamples = pattern.tags.some((tag) =>
+      const hasLanguageExamples = pattern.tags.some(tag =>
         tag.toLowerCase().includes(lang.toLowerCase().slice(0, 3))
       );
       fit += hasLanguageExamples ? 0.3 : -0.1;
@@ -493,10 +476,7 @@ export class SearchMediator {
       }
     }
 
-    if (
-      request.query.split(' ').length <= 3 &&
-      pattern.complexity.toLowerCase() === 'low'
-    ) {
+    if (request.query.split(' ').length <= 3 && pattern.complexity.toLowerCase() === 'low') {
       fit += 0.1;
     }
 
@@ -513,7 +493,7 @@ export class SearchMediator {
    */
   private decomposeHybridScore(
     recommendation: PatternRecommendation,
-    effectiveConfig: SearchMediatorConfig,
+    effectiveConfig: SearchMediatorConfig
   ): { semanticComponent: number; keywordComponent: number } {
     const blended = recommendation.confidence;
     const semanticScore = recommendation.semanticScore;

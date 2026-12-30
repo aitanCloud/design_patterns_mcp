@@ -6,7 +6,7 @@
 
 import { Pattern } from '../models/pattern';
 
-export interface CompositionRule {
+interface CompositionRule {
   id: string;
   name: string;
   description: string;
@@ -17,7 +17,7 @@ export interface CompositionRule {
   category: 'structural' | 'behavioral' | 'creational' | 'architectural';
 }
 
-export interface CompositionResult {
+interface CompositionResult {
   isValid: boolean;
   score: number;
   violations: RuleViolation[];
@@ -26,14 +26,14 @@ export interface CompositionResult {
   synergies: PatternSynergy[];
 }
 
-export interface RuleViolation {
+interface RuleViolation {
   rule: CompositionRule;
   severity: 'low' | 'medium' | 'high';
   description: string;
   suggestion: string;
 }
 
-export interface CompositionRecommendation {
+interface CompositionRecommendation {
   type: 'add' | 'remove' | 'replace' | 'reorder';
   pattern: string;
   reason: string;
@@ -41,21 +41,21 @@ export interface CompositionRecommendation {
   impact: 'low' | 'medium' | 'high';
 }
 
-export interface CompositionWarning {
+interface CompositionWarning {
   pattern: string;
   warning: string;
   severity: 'low' | 'medium' | 'high';
   mitigation: string;
 }
 
-export interface PatternSynergy {
+interface PatternSynergy {
   patterns: string[];
   benefit: string;
   confidence: number;
   examples: string[];
 }
 
-export interface AntiPatternDetection {
+interface AntiPatternDetection {
   antiPattern: string;
   severity: 'low' | 'medium' | 'high';
   description: string;
@@ -247,7 +247,7 @@ export class PatternCompositionEngine {
     for (let i = 0; i < patterns.length; i++) {
       const pattern = patterns[i];
       const required = prerequisites.get(pattern.name) ?? [];
-      
+
       for (const req of required) {
         if (!patternNames.slice(0, i).includes(req)) {
           errors.push(`${pattern.name} requires ${req} to be implemented first`);
@@ -425,10 +425,10 @@ export class PatternCompositionEngine {
   private getComplementaryPatterns(patternName: string): string[] {
     const complementary: Record<string, string[]> = {
       'Factory Method': ['Abstract Factory', 'Prototype'],
-      'Observer': ['Mediator', 'Command'],
-      'Adapter': ['Decorator', 'Facade'],
-      'Strategy': ['State', 'Template Method'],
-      'Builder': ['Prototype', 'Flyweight'],
+      Observer: ['Mediator', 'Command'],
+      Adapter: ['Decorator', 'Facade'],
+      Strategy: ['State', 'Template Method'],
+      Builder: ['Prototype', 'Flyweight'],
     };
 
     return complementary[patternName] || [];
@@ -436,7 +436,7 @@ export class PatternCompositionEngine {
 
   private countPatternCategories(patterns: Pattern[]): Record<string, number> {
     const categories: Record<string, number> = {};
-    
+
     for (const pattern of patterns) {
       const category = pattern.category || 'other';
       categories[category] = (categories[category] || 0) + 1;
@@ -447,7 +447,7 @@ export class PatternCompositionEngine {
 
   private findConflictingPatterns(patternNames: string[]): [string, string][] {
     const conflicts: [string, string][] = [];
-    
+
     // Known conflicting pattern pairs
     const conflictingPairs = [
       ['Singleton', 'Prototype'],
@@ -465,7 +465,7 @@ export class PatternCompositionEngine {
 
   private findRedundantPatterns(patterns: Pattern[]): string[] {
     const redundant: string[] = [];
-    
+
     // Check for patterns with similar purposes
     const similarPatterns = [
       ['Factory Method', 'Abstract Factory'],
@@ -475,7 +475,7 @@ export class PatternCompositionEngine {
     for (const [pattern1, pattern2] of similarPatterns) {
       const hasPattern1 = patterns.some(p => p.name === pattern1);
       const hasPattern2 = patterns.some(p => p.name === pattern2);
-      
+
       if (hasPattern1 && hasPattern2) {
         redundant.push(pattern2); // Mark second as potentially redundant
       }
@@ -513,7 +513,7 @@ export class PatternCompositionEngine {
 
   private getPatternPrerequisites(): Map<string, string[]> {
     const prerequisites = new Map<string, string[]>();
-    
+
     // Define pattern prerequisites
     prerequisites.set('Abstract Factory', ['Factory Method']);
     prerequisites.set('Decorator', ['Component']);
@@ -525,9 +525,20 @@ export class PatternCompositionEngine {
   private getOptimalPatternOrder(patternNames: string[]): string[] {
     // Define optimal ordering for common pattern combinations
     const orderings: Record<string, string[]> = {
-      'creational': ['Singleton', 'Factory Method', 'Abstract Factory', 'Builder', 'Prototype'],
-      'structural': ['Adapter', 'Bridge', 'Composite', 'Decorator', 'Facade', 'Flyweight', 'Proxy'],
-      'behavioral': ['Chain of Responsibility', 'Command', 'Iterator', 'Mediator', 'Memento', 'Observer', 'State', 'Strategy', 'Template Method', 'Visitor'],
+      creational: ['Singleton', 'Factory Method', 'Abstract Factory', 'Builder', 'Prototype'],
+      structural: ['Adapter', 'Bridge', 'Composite', 'Decorator', 'Facade', 'Flyweight', 'Proxy'],
+      behavioral: [
+        'Chain of Responsibility',
+        'Command',
+        'Iterator',
+        'Mediator',
+        'Memento',
+        'Observer',
+        'State',
+        'Strategy',
+        'Template Method',
+        'Visitor',
+      ],
     };
 
     // Simple ordering by category
@@ -560,10 +571,12 @@ export class PatternCompositionEngine {
       {
         id: 'singleton-prototype-conflict',
         name: 'Singleton-Prototype Conflict',
-        description: 'Singleton and Prototype patterns have conflicting object management approaches',
+        description:
+          'Singleton and Prototype patterns have conflicting object management approaches',
         patterns: ['Singleton', 'Prototype'],
         relationship: 'incompatible',
-        reason: 'Singleton ensures single instance while Prototype creates multiple instances through cloning',
+        reason:
+          'Singleton ensures single instance while Prototype creates multiple instances through cloning',
         severity: 'high',
         category: 'creational',
       },
@@ -573,7 +586,8 @@ export class PatternCompositionEngine {
         description: 'Flyweight and Singleton may conflict in object sharing strategy',
         patterns: ['Flyweight', 'Singleton'],
         relationship: 'cautionary',
-        reason: 'Both patterns manage object instances differently - ensure clear separation of concerns',
+        reason:
+          'Both patterns manage object instances differently - ensure clear separation of concerns',
         severity: 'medium',
         category: 'structural',
       },
@@ -583,11 +597,11 @@ export class PatternCompositionEngine {
         description: 'Factory Method and Abstract Factory work well together',
         patterns: ['Factory Method', 'Abstract Factory'],
         relationship: 'recommended',
-        reason: 'Factory Method creates individual objects while Abstract Factory creates families of related objects',
+        reason:
+          'Factory Method creates individual objects while Abstract Factory creates families of related objects',
         severity: 'low',
         category: 'creational',
       },
     ];
   }
-
 }

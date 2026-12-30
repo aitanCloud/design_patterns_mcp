@@ -290,7 +290,7 @@ export class TransformersEmbeddingStrategy implements EmbeddingStrategy {
 }
 
 /** Timeouts and retry bounds for Ollama calls (SPEC BR-7). */
-export interface OllamaStrategyOptions {
+interface OllamaStrategyOptions {
   /** Per-request timeout. */
   timeoutMs?: number;
   /** Retries after the first attempt, for transient failures only. */

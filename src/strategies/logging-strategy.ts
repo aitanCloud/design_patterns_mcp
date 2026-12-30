@@ -60,7 +60,7 @@ function ansiColorForLevel(level: LogLevel): string {
 }
 
 /** Fields of one human-readable log line. */
-export interface TextLogLineFields {
+interface TextLogLineFields {
   timestamp: string;
   levelName: string;
   service: string;

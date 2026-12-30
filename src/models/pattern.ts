@@ -3,20 +3,6 @@
  * Core domain models for design patterns
  */
 
-export type PatternCategory =
-  | 'creational'
-  | 'structural'
-  | 'behavioral'
-  | 'architectural'
-  | 'concurrency'
-  | 'enterprise'
-  | 'cloud'
-  | 'ai'
-  | 'blockchain'
-  | 'reactive'
-  | 'kotlin'
-  | 'other';
-
 interface PatternImplementation {
   id: string;
   patternId: string;
@@ -74,15 +60,13 @@ export interface Pattern {
   examples?: string | PatternExamples;
   popularity?: number;
   relatedPatterns?: Pattern[];
-   related_patterns?: string[];
-   structure?: string;
-   participants?: string[];
-   collaborations?: string[];
-   consequences?: string[];
-   implementation?: string;
-   useCases?: string[];
-   alsoKnownAs?: string[];
-   metadata?: Record<string, unknown>;
+  related_patterns?: string[];
+  structure?: string;
+  participants?: string[];
+  collaborations?: string[];
+  consequences?: string[];
+  implementation?: string;
+  useCases?: string[];
+  alsoKnownAs?: string[];
+  metadata?: Record<string, unknown>;
 }
-
-

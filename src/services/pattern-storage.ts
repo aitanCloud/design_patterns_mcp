@@ -7,10 +7,7 @@ import type { Pattern } from '../models/pattern.js';
 import { isArray } from '../utils/type-guards.js';
 import { coerceToStringArray } from '../utils/parse-tags.js';
 
-// Re-export Pattern interface for backwards compatibility
-export type { Pattern } from '../models/pattern.js';
-
-export interface PatternImplementation {
+interface PatternImplementation {
   id: string;
   pattern_id: string;
   language: string;
@@ -64,40 +61,40 @@ export class PatternStorageService {
   /**
    * Store a pattern in the database
    */
-   async storePattern(pattern: Pattern): Promise<void> {
-     const sql = `
+  async storePattern(pattern: Pattern): Promise<void> {
+    const sql = `
        INSERT OR REPLACE INTO patterns
        (id, name, category, description, when_to_use, benefits, drawbacks, use_cases, complexity, tags, examples, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
      `;
 
-     const params = [
-       pattern.id,
-       pattern.name,
-       pattern.category,
-       pattern.description,
-       coerceToStringArray(pattern.when_to_use, 'when_to_use').join(','),
-       coerceToStringArray(pattern.benefits, 'benefits').join(','),
-       coerceToStringArray(pattern.drawbacks, 'drawbacks').join(','),
-       coerceToStringArray(pattern.use_cases ?? pattern.useCases, 'use_cases').join(','),
-       pattern.complexity,
-       coerceToStringArray(pattern.tags, 'tags').join(','),
-       pattern.examples ? JSON.stringify(pattern.examples) : null,
-     ];
+    const params = [
+      pattern.id,
+      pattern.name,
+      pattern.category,
+      pattern.description,
+      coerceToStringArray(pattern.when_to_use, 'when_to_use').join(','),
+      coerceToStringArray(pattern.benefits, 'benefits').join(','),
+      coerceToStringArray(pattern.drawbacks, 'drawbacks').join(','),
+      coerceToStringArray(pattern.use_cases ?? pattern.useCases, 'use_cases').join(','),
+      pattern.complexity,
+      coerceToStringArray(pattern.tags, 'tags').join(','),
+      pattern.examples ? JSON.stringify(pattern.examples) : null,
+    ];
 
-     this.db.execute(sql, params);
-     await Promise.resolve(); // Dummy await to satisfy require-await
-   }
+    this.db.execute(sql, params);
+    await Promise.resolve(); // Dummy await to satisfy require-await
+  }
 
   /**
    * Store multiple patterns in batch
    */
-   async storePatterns(patterns: Pattern[]): Promise<void> {
-     for (const pattern of patterns) {
-       await this.storePattern(pattern);
-     }
-     await Promise.resolve(); // Dummy await to satisfy require-await
-   }
+  async storePatterns(patterns: Pattern[]): Promise<void> {
+    for (const pattern of patterns) {
+      await this.storePattern(pattern);
+    }
+    await Promise.resolve(); // Dummy await to satisfy require-await
+  }
 
   /**
    * Store a pattern relationship
@@ -121,43 +118,43 @@ export class PatternStorageService {
       targetId,
       type,
       strength,
-       description ?? `Related to ${targetId}`,
-     ];
+      description ?? `Related to ${targetId}`,
+    ];
 
-     this.db.execute(sql, params);
+    this.db.execute(sql, params);
     await Promise.resolve(); // Dummy await to satisfy require-await
-     await Promise.resolve(); // Dummy await to satisfy require-await
-   }
+    await Promise.resolve(); // Dummy await to satisfy require-await
+  }
 
   /**
    * Get pattern by ID
    */
-   async getPattern(id: string): Promise<Pattern | null> {
-     const sql = 'SELECT * FROM patterns WHERE id = ?';
-     const result = this.db.queryOne<Pattern>(sql, [id]);
-     await Promise.resolve(); // Dummy await to satisfy require-await
-     return result;
-   }
+  async getPattern(id: string): Promise<Pattern | null> {
+    const sql = 'SELECT * FROM patterns WHERE id = ?';
+    const result = this.db.queryOne<Pattern>(sql, [id]);
+    await Promise.resolve(); // Dummy await to satisfy require-await
+    return result;
+  }
 
   /**
    * Get pattern by name
    */
-   async getPatternByName(name: string): Promise<Pattern | null> {
-     const sql = 'SELECT * FROM patterns WHERE name = ?';
-     const result = this.db.queryOne<Pattern>(sql, [name]);
-     await Promise.resolve(); // Dummy await to satisfy require-await
-     return result;
-   }
+  async getPatternByName(name: string): Promise<Pattern | null> {
+    const sql = 'SELECT * FROM patterns WHERE name = ?';
+    const result = this.db.queryOne<Pattern>(sql, [name]);
+    await Promise.resolve(); // Dummy await to satisfy require-await
+    return result;
+  }
 
   /**
    * Get all patterns
    */
-   async getAllPatterns(): Promise<Pattern[]> {
-     const sql = 'SELECT * FROM patterns ORDER BY category, name';
-     const result = this.db.query<Pattern>(sql);
-     await Promise.resolve(); // Dummy await to satisfy require-await
-     return result;
-   }
+  async getAllPatterns(): Promise<Pattern[]> {
+    const sql = 'SELECT * FROM patterns ORDER BY category, name';
+    const result = this.db.query<Pattern>(sql);
+    await Promise.resolve(); // Dummy await to satisfy require-await
+    return result;
+  }
 
   /**
    * Get patterns by category
@@ -187,17 +184,17 @@ export class PatternStorageService {
   /**
    * Get pattern categories
    */
-   async getCategories(): Promise<Array<{ category: string; count: number }>> {
-     const sql = `
+  async getCategories(): Promise<Array<{ category: string; count: number }>> {
+    const sql = `
        SELECT category, COUNT(*) as count
        FROM patterns
        GROUP BY category
        ORDER BY category
      `;
-     const result = this.db.query<CategoryCountRow>(sql);
-     await Promise.resolve(); // Dummy await to satisfy require-await
-     return result;
-   }
+    const result = this.db.query<CategoryCountRow>(sql);
+    await Promise.resolve(); // Dummy await to satisfy require-await
+    return result;
+  }
 
   /**
    * Store pattern implementation
@@ -247,32 +244,32 @@ export class PatternStorageService {
     // Convert embedding array to format expected by sqlite-vec
     const embeddingStr = JSON.stringify(embedding.embedding);
 
-     this.db.execute(sql, [embedding.pattern_id, embeddingStr, embedding.model]);
-     await Promise.resolve(); // Dummy await to satisfy require-await
-   }
+    this.db.execute(sql, [embedding.pattern_id, embeddingStr, embedding.model]);
+    await Promise.resolve(); // Dummy await to satisfy require-await
+  }
 
   /**
    * Get pattern embedding
    */
-   async getPatternEmbedding(patternId: string): Promise<PatternEmbedding | null> {
-     const sql = 'SELECT * FROM pattern_embeddings WHERE pattern_id = ?';
-     const result = this.db.queryOne<PatternEmbeddingDatabaseRow>(sql, [patternId]);
-     await Promise.resolve(); // Dummy await to satisfy require-await
+  async getPatternEmbedding(patternId: string): Promise<PatternEmbedding | null> {
+    const sql = 'SELECT * FROM pattern_embeddings WHERE pattern_id = ?';
+    const result = this.db.queryOne<PatternEmbeddingDatabaseRow>(sql, [patternId]);
+    await Promise.resolve(); // Dummy await to satisfy require-await
 
-      if (result) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        const parsed = JSON.parse(result.embedding);
-        if (isArray(parsed) && parsed.every(n => typeof n === 'number')) {
-          return {
-            pattern_id: result.pattern_id,
-            embedding: parsed,
-            model: result.model,
-          };
-        }
+    if (result) {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+      const parsed = JSON.parse(result.embedding);
+      if (isArray(parsed) && parsed.every(n => typeof n === 'number')) {
+        return {
+          pattern_id: result.pattern_id,
+          embedding: parsed,
+          model: result.model,
+        };
       }
+    }
 
-     return null;
-   }
+    return null;
+  }
 
   /**
    * Find similar patterns using vector search
@@ -294,16 +291,16 @@ export class PatternStorageService {
     const patterns = this.db.query<PatternDatabaseRow>(sql, [limit * 2]); // Get more than needed for filtering
 
     // Calculate cosine similarity (simplified implementation)
-    const results = patterns.map((pattern) => {
+    const results = patterns.map(pattern => {
       let score = 0;
 
-        if (pattern.embedding) {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-          const parsed = JSON.parse(pattern.embedding);
-          if (isArray(parsed) && parsed.every(n => typeof n === 'number')) {
-            score = this.cosineSimilarity(queryEmbedding, parsed);
-          }
+      if (pattern.embedding) {
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        const parsed = JSON.parse(pattern.embedding);
+        if (isArray(parsed) && parsed.every(n => typeof n === 'number')) {
+          score = this.cosineSimilarity(queryEmbedding, parsed);
         }
+      }
 
       return {
         pattern: {
@@ -331,7 +328,7 @@ export class PatternStorageService {
     const result = results.sort((a, b) => b.score - a.score).slice(0, limit);
     await Promise.resolve(); // Dummy await to satisfy require-await
     return result;
-   }
+  }
 
   /**
    * Calculate cosine similarity between two vectors
@@ -379,14 +376,14 @@ export class PatternStorageService {
       this.db.queryOne<{ count: number }>('SELECT COUNT(*) as count FROM pattern_embeddings')
         ?.count ?? 0;
 
-     const result = {
-       totalPatterns,
-       categories,
-       implementations,
-       embeddings,
-     };
-     await Promise.resolve(); // Dummy await to satisfy require-await
-     return result;
+    const result = {
+      totalPatterns,
+      categories,
+      implementations,
+      embeddings,
+    };
+    await Promise.resolve(); // Dummy await to satisfy require-await
+    return result;
   }
 
   /**
@@ -396,10 +393,10 @@ export class PatternStorageService {
     this.db.transaction(() => {
       this.db.execute('DELETE FROM pattern_embeddings');
       this.db.execute('DELETE FROM pattern_implementations');
-       this.db.execute('DELETE FROM patterns');
-     });
-     await Promise.resolve(); // Dummy await to satisfy require-await
-   }
+      this.db.execute('DELETE FROM patterns');
+    });
+    await Promise.resolve(); // Dummy await to satisfy require-await
+  }
 }
 
 /**

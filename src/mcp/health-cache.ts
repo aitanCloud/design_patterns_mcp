@@ -15,7 +15,7 @@ export interface HealthCache {
   clear(): void;
 }
 
-export interface HealthCacheOptions {
+interface HealthCacheOptions {
   ttlMs?: number;
 }
 

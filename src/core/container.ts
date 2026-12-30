@@ -104,7 +104,7 @@ export const TOKENS = {
   CONFIG: Symbol('MCPServerConfig'),
 } as const;
 
-export type TokenType = (typeof TOKENS)[keyof typeof TOKENS];
+type TokenType = (typeof TOKENS)[keyof typeof TOKENS];
 
 interface ServiceFactory<T = unknown> {
   (): T;

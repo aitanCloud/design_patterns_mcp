@@ -9,7 +9,7 @@ import { HealthStatus, HealthCheckResult, HealthReport } from '../health/types.j
 /**
  * Health check event types - extends EventMap for type safety
  */
-export interface HealthCheckEvents extends EventMap {
+interface HealthCheckEvents extends EventMap {
   'health:check:started': HealthCheckStartedEvent;
   'health:check:completed': HealthCheckCompletedEvent;
   'health:status:changed': HealthStatusChangedEvent;
@@ -17,7 +17,14 @@ export interface HealthCheckEvents extends EventMap {
   'health:degraded': HealthDegradedEvent;
   'health:unhealthy': HealthUnhealthyEvent;
   'health:recovered': HealthRecoveredEvent;
-  [key: string]: HealthCheckStartedEvent | HealthCheckCompletedEvent | HealthStatusChangedEvent | HealthReportGeneratedEvent | HealthDegradedEvent | HealthUnhealthyEvent | HealthRecoveredEvent;
+  [key: string]:
+    | HealthCheckStartedEvent
+    | HealthCheckCompletedEvent
+    | HealthStatusChangedEvent
+    | HealthReportGeneratedEvent
+    | HealthDegradedEvent
+    | HealthUnhealthyEvent
+    | HealthRecoveredEvent;
 }
 
 /**
@@ -31,7 +38,7 @@ export interface HealthCheckStartedEvent {
 /**
  * Event: Health check completed
  */
-export interface HealthCheckCompletedEvent {
+interface HealthCheckCompletedEvent {
   result: HealthCheckResult;
   duration: number;
 }
@@ -39,7 +46,7 @@ export interface HealthCheckCompletedEvent {
 /**
  * Event: Health status changed
  */
-export interface HealthStatusChangedEvent {
+interface HealthStatusChangedEvent {
   checkName: string;
   previousStatus: HealthStatus;
   currentStatus: HealthStatus;
@@ -49,14 +56,14 @@ export interface HealthStatusChangedEvent {
 /**
  * Event: Full health report generated
  */
-export interface HealthReportGeneratedEvent {
+interface HealthReportGeneratedEvent {
   report: HealthReport;
 }
 
 /**
  * Event: Service degraded
  */
-export interface HealthDegradedEvent {
+interface HealthDegradedEvent {
   checkName: string;
   message: string;
   details?: Record<string, unknown>;
@@ -65,7 +72,7 @@ export interface HealthDegradedEvent {
 /**
  * Event: Service unhealthy
  */
-export interface HealthUnhealthyEvent {
+interface HealthUnhealthyEvent {
   checkName: string;
   message: string;
   error?: Error;
@@ -74,7 +81,7 @@ export interface HealthUnhealthyEvent {
 /**
  * Event: Service recovered
  */
-export interface HealthRecoveredEvent {
+interface HealthRecoveredEvent {
   checkName: string;
   previousStatus: HealthStatus;
   message: string;
@@ -193,8 +200,7 @@ class HealthEventBus {
         });
       } else if (
         result.status === HealthStatus.HEALTHY &&
-        (previousStatus === HealthStatus.DEGRADED ||
-          previousStatus === HealthStatus.UNHEALTHY)
+        (previousStatus === HealthStatus.DEGRADED || previousStatus === HealthStatus.UNHEALTHY)
       ) {
         await this.eventBus.publish('health:recovered', {
           checkName: result.name,

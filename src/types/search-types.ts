@@ -103,7 +103,7 @@ export interface SearchHandler {
 /**
  * Search handler configuration
  */
-export interface SearchHandlerConfig {
+interface SearchHandlerConfig {
   maxResults: number;
   minConfidence: number;
 }
