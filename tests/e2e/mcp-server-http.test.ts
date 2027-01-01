@@ -130,6 +130,24 @@ describe('MCP server HTTP mode under bun (SPEC BR-23, BR-11)', () => {
     expect((await fetch(`${base}/health`)).status).toBe(401);
     const wrong = await fetch(`${base}/health`, { headers: { authorization: 'Bearer nope' } });
     expect(wrong.status).toBe(401);
+    expect((await fetch(`${base}/no-such-path`)).status).toBe(401);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['a wrong x-api-key', { 'x-api-key': 'nope' }],
+    [
+      'a wrong bearer beside the right x-api-key',
+      { authorization: 'Bearer no', 'x-api-key': TOKEN },
+    ],
+    ['the token without its last letter', { authorization: `Bearer ${TOKEN.slice(0, -1)}` }],
+    ['an empty x-api-key', { 'x-api-key': '' }],
+  ])('rejects %s (BR-11)', async (_name, credentials) => {
+    const request = rpc(9, 'tools/list');
+    const rest = { ...(request.headers as Record<string, string>) };
+    delete rest.authorization;
+    const res = await fetch(`${base}/mcp`, { ...request, headers: { ...rest, ...credentials } });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'Unauthorized' });
   });
 
   // Last: it stops the server the cases above use.

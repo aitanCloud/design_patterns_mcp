@@ -72,6 +72,8 @@ no real LLM calls (`LLMBridge` returns placeholder text; see BR-9).
   never duplicated.
 - **BR-11** HTTP mode binds `127.0.0.1` unless `HTTP_BIND_HOST` says otherwise, and requires
   `HTTP_AUTH_TOKEN` (Bearer or `x-api-key`) on every route when the token is set (ES-13).
+  A wrong, cut or empty token is a 401, and a Bearer token is read before `x-api-key`. Tests:
+  `tests/e2e/mcp-server-http.test.ts`, which fails when the check is removed.
 - **BR-12** Migrations are read from `<package root>/migrations` (resolved from the module's
   location, like `data/`), never relative to the process cwd, because MCP clients start the
   server from any directory. The directory ships in the npm package (`files`). A missing
@@ -548,3 +550,6 @@ be +0`) and integrity-check fails the same way. The seeder also exits 1 when it 
     in the touched files use `toError`, so a thrown non-Error keeps its text (it read
     "Unknown error"). jscpd 0 clones before and after.
   - D6: no UI (0 tracked html, css, jsx, tsx, vue or svelte files). D8: no `docs/plans/requests/`.
+- 2027-01-01 (T-460): BR-11's real check is tested with a wrong, cut and empty token on `/mcp` and on an
+  unknown path; the cases were shown to fail with the check removed, with `x-api-key` not compared,
+  and with the check on `/mcp` only. They replace a unit test deleted on 2026-12-23, which tested its own copy.
